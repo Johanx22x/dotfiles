@@ -62,6 +62,7 @@ worth reading, not because something is meant to be reading it.
 | `zram-generator.conf` | `/etc/systemd/zram-generator.conf` | `0644` | copy |
 | `bluetooth-main.conf` | `/etc/bluetooth/main.conf` | `0644` | recipe |
 | `snapper-root` | `/etc/snapper/configs/root` | `0640` | recipe |
+| `udev-71-dualsense-touchpad.rules` | `/etc/udev/rules.d/71-dualsense-touchpad.rules` | `0644` | copy |
 
 **The table is for people.** Nothing parses it, so a file added to this
 directory without a row here is a file whose reason nobody wrote down.
@@ -127,6 +128,7 @@ read.
 | `zram-generator.conf` | 16 GiB of zstd-compressed swap in RAM, on a machine with 31 GiB of it |
 | `bluetooth-main.conf` | `FastConnectable` and `AutoEnable`, so a PS5 pad comes back on its own |
 | `snapper-root` | the snapshot retention this machine keeps, as deltas from snapper's own template |
+| `udev-71-dualsense-touchpad.rules` | hides the PS5 pad's touchpad from libinput so it stops moving the cursor; niri cannot do it per device. Apply with `sudo udevadm control --reload && sudo udevadm trigger -s input`, or reconnect the pad |
 
 ## Adding one
 

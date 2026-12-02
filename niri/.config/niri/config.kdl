@@ -114,22 +114,16 @@ input {
     // Hyprland's follow_mouse = 1.
     focus-follows-mouse
 
-    // NOT DONE YET, and this is the file anybody would open looking for it.
+    // The DualSense touchpad is NOT disabled here, and this is the file anybody
+    // would open looking for it.
     //
-    // The kernel's hid-playstation driver exposes the DualSense touchpad as a
-    // real pointer device (its own evdev node with POINTER + BUTTONPAD), so the
-    // cursor jumps around whenever a thumb brushes the pad while playing. This
-    // has nothing to do with Steam: it happens with Steam closed too.
-    //
-    // hyprland.lua switches it off with a per-device block, matching
-    // "sony-interactive-entertainment-dualsense-wireless-controller-touchpad"
-    // and setting enabled = false. niri has NO per-device input configuration
-    // at all, so there is nothing to write here -- the equivalent has to happen
-    // one layer down, as a libinput quirk in /etc, which is territory
-    // install.sh deliberately does not touch.
-    //
-    // Until that exists, a DualSense connected during a niri session will move
-    // the pointer. Unplugging it is the workaround.
+    // The kernel's hid-playstation driver exposes it as a real pointer device
+    // (its own evdev node with POINTER + BUTTONPAD), so the cursor jumps around
+    // whenever a thumb brushes the pad while playing, Steam open or not.
+    // hyprland.lua switches it off with a per-device block; niri has NO
+    // per-device input configuration, so it is done one layer down instead:
+    // system/udev-71-dualsense-touchpad.rules sets LIBINPUT_IGNORE_DEVICE.
+    // That file lives in /etc and is installed by hand -- see system/README.md.
 }
 
 
