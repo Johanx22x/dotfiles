@@ -28,4 +28,8 @@
 typeset -U path PATH
 path=("$HOME/.local/bin" $path)
 export PATH
-. "$HOME/.rokit/env"
+
+# Rokit (Roblox toolchain manager) adds its bin dir through this file. Source it
+# only when it exists: this file runs for every shell, so a missing env file
+# prints an error in every terminal on machines without Rokit.
+[[ -r "$HOME/.rokit/env" ]] && . "$HOME/.rokit/env"
