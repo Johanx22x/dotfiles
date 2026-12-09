@@ -394,7 +394,7 @@ Singleton {
     readonly property string microphone: {
         // Referenced so the binding re-evaluates when a device appears or goes
         // away, not only at startup.
-        root.nodeCount;
+        void root.nodeCount;
 
         if (root.preferredMicrophone === "")
             return "default_input";
@@ -413,7 +413,7 @@ Singleton {
     // this file spent a paragraph explaining, and now there is somewhere to
     // say it.
     readonly property bool microphoneMissing: {
-        root.nodeCount;
+        void root.nodeCount;
 
         return root.preferredMicrophone !== "" && root.microphone === "default_input";
     }

@@ -63,7 +63,7 @@ Item {
 
     // Rows written between this component's braces land in the card, not next
     // to the heading. See the header for why the Column is on this side.
-    default property alias content: rows.data
+    default property alias content: rowColumn.data
 
     // An optional action for the whole section, shown as a small chip at the
     // right end of the heading.
@@ -85,7 +85,7 @@ Item {
     // width with no card behind them: legible, and what a section with no
     // card would look like anyway. Read off the Loader and not off
     // `Loader.item`, for the reason in ToggleRow's header.
-    implicitHeight: Math.max(rows.implicitHeight, drawing.implicitHeight)
+    implicitHeight: Math.max(rowColumn.implicitHeight, drawing.implicitHeight)
 
     // ---------------- The rows, which the theme places ----------------
     //
@@ -94,10 +94,10 @@ Item {
     // it and to read its `implicitHeight`, not to swap it, and a page has no
     // business with it at all -- the rows go in through the default property
     // above.
-    readonly property Column rows: rows
+    readonly property Column rows: rowColumn
 
     Column {
-        id: rows
+        id: rowColumn
 
         // LEFT AND RIGHT TO THE PARENT, VERTICALLY CENTRED IN IT, and every
         // one of those reads `parent` on purpose: the theme reparents this
@@ -129,8 +129,8 @@ Item {
         // It matters more here than in SettingsPage, because rows arrive from
         // Repeaters as well as from the file -- which is why this is hooked to
         // the signal and not only to completion.
-        onChildrenChanged: rows.restack()
-        Component.onCompleted: rows.restack()
+        onChildrenChanged: rowColumn.restack()
+        Component.onCompleted: rowColumn.restack()
 
         function restack(): void {
             for (let i = 0; i < children.length; i++)

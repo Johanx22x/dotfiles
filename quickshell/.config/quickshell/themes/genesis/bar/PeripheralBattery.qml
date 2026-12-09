@@ -84,7 +84,7 @@ Row {
     readonly property var upowerDevices: {
         // Read so the binding re-evaluates when a device connects or goes
         // away, not only at startup.
-        UPower.devices.values.length;
+        void UPower.devices.values.length;
 
         return UPower.devices.values
             .filter(d => d.ready && !d.isLaptopBattery && !d.powerSupply && d.percentage > 0);
@@ -521,7 +521,7 @@ Row {
             return false;
 
         // Read so the binding re-evaluates when something connects or goes.
-        Bluetooth.devices.values.length;
+        void Bluetooth.devices.values.length;
 
         return Bluetooth.devices.values.some(d => d.connected
             && (d.name === root.airpods.name || d.deviceName === root.airpods.name));
