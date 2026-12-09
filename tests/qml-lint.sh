@@ -560,7 +560,7 @@ if (( ${#theme_dirs[@]} == 0 )); then
 fi
 
 for i in "${!theme_dirs[@]}"; do
-    if ! find "${theme_dirs[i]}" -name '*.qml' -type f -print -quit | grep -q .; then
+    if [[ -z $(find "${theme_dirs[i]}" -name '*.qml' -type f -print -quit) ]]; then
         echo "qml-lint: ${theme_dirs[i]#"$REPO"/} has a manifest and no .qml at all" >&2
         echo "qml-lint: a theme whose files went out from under it is not a theme" >&2
         exit 1
@@ -577,7 +577,7 @@ trap 'rm -rf "$sandbox"' EXIT
 # the config root as, so `import qs.components` has to resolve to <root>/qs/
 # components/qmldir for qmllint the same way it does for the shell.
 root="$sandbox/qs"
-cp -r "$SHELL_DIR" "$root"
+cp -R "$SHELL_DIR" "$root"
 
 # --- a theme that lives somewhere else ---------------------------------------
 #
@@ -624,7 +624,7 @@ for i in "${!theme_dirs[@]}"; do
         echo "qml-lint: a name is how a theme is chosen, so it has to be unique" >&2
         exit 1
     fi
-    cp -r "${theme_dirs[i]}" "$dest"
+    cp -R "${theme_dirs[i]}" "$dest"
     theme_sandbox+=("./themes/${theme_names[i]}/")
 done
 
