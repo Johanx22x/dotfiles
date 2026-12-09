@@ -1,0 +1,9 @@
+# Keep the DualSense touchpad from driving the desktop pointer.
+#
+# hid-playstation exposes the pad as its own evdev touchpad, and libinput hands
+# it to the compositor like a laptop touchpad. niri has no per-device input
+# config, so the device is hidden from libinput here instead. Steam reads the
+# controller through hidraw, so the touchpad still works inside games.
+#
+# Matches the DualSense and the DualSense Edge, over USB and Bluetooth.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*DualSense*Touchpad", ENV{LIBINPUT_IGNORE_DEVICE}="1"
