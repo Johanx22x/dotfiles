@@ -288,6 +288,40 @@ QMLLINT=/usr/lib/qt6/bin/qmllint
 # comparison, so that the way it stops failing a run is that the file is fixed
 # and not that a number was written here.
 declare -A BASELINE=(
+    # RE-RECORDED AGAIN, AGAINST qmllint 6.12.1 (Arch qt6-declarative
+    # 6.12.0-4 and later), AFTER A MONTH OF RED THAT WAS NOT THE TREE. Measured
+    # rather than supposed: a96749d, the last commit CI passed, sweeps to these
+    # same numbers under today's qmllint, finding for finding. What changed is
+    # the reader:
+    #
+    #   * It could not import Quickshell.Hyprland at all. That one is fixed
+    #     in this script, not budgeted -- see "Quickshell modules that only
+    #     re-export" -- and with it [shell:import] is back to 0 and
+    #     [shell:unqualified] came down from 124.
+    #   * It reads Quickshell's own type information less well: `values` on
+    #     ObjectModel, `name`/`width` on ShellScreen, PathView's attached
+    #     properties, FileViewAdapter, and PanelWindow (whose qmltypes really
+    #     does say isCreatable: false) are all "missing" now and all present
+    #     on the desktop. Those are the rises in [missing-property],
+    #     [uncreatable-type], [unresolved-type] and [unqualified] below.
+    #   * [redundant-optional-chaining] is new, and every finding of it is a
+    #     `?.` on a screen or toplevel that the typing above claims cannot be
+    #     null. Removing them would trade a warning for a TypeError the first
+    #     time a monitor goes away mid-binding, so they are counted, not
+    #     "fixed".
+    #
+    # [confusing-expression-statement] and [id-shadows-member] rose too, and
+    # those were resolved in the code rather than budgeted, the same way as in
+    # October: eight dependency reads now say `void`, and SettingsSection's
+    # Column is `rowColumn` instead of sharing the name of the property that
+    # exposes it.
+    #
+    # THE COST, said plainly: [shell:missing-property] goes from 0 to 27, so
+    # the gate that caught a misspelled read anywhere in the shell on the first
+    # one now has 27 false findings of room. That is the price of a reader that
+    # cannot see Quickshell's types; when a later qmllint can again, these
+    # numbers fall and the "lower the baseline" note says so.
+    #
     # RE-RECORDED AGAINST qmllint 6.12.0, AND THE NUMBERS BELOW ARE NOT THE
     # ONES 6.11 PRINTED. Read this before assuming a fallen count means
     # somebody fixed something.
@@ -322,22 +356,23 @@ declare -A BASELINE=(
     # and a budget covering those three would hide the next one anywhere else.
     #
     # --- the shell tree, themes excluded: 115 warnings -----------------------
-    [shell:unqualified]=108
-    [shell:signal-handler-parameters]=2
-    [shell:unresolved-type]=1
+    [shell:unqualified]=114
+    [shell:signal-handler-parameters]=0
+    [shell:unresolved-type]=4
     [shell:uncreatable-type]=3
-    [shell:missing-property]=0
+    [shell:missing-property]=27
     [shell:incompatible-type]=1
-    [shell:redundant-optional-chaining]=0
+    [shell:redundant-optional-chaining]=7
     [shell:unused-imports]=0
     [shell:duplicate-property-binding]=0
 
     # --- genesis: 156 warnings ----------------------------------------------
-    [genesis:unqualified]=129
-    [genesis:missing-property]=17
-    [genesis:unresolved-type]=3
-    [genesis:uncreatable-type]=4
+    [genesis:unqualified]=128
+    [genesis:missing-property]=25
+    [genesis:unresolved-type]=0
+    [genesis:uncreatable-type]=6
     [genesis:signal-handler-parameters]=0
+    [genesis:redundant-optional-chaining]=1
 
     # TWO CATEGORIES qmllint 6.12 ADDED, AND BOTH ARE ONE FINDING EACH.
     #
@@ -391,7 +426,7 @@ declare -A BASELINE=(
     # SIX PanelWindows, one per surface, and the same six genesis and the
     # fixture each carry. Quickshell registers PanelWindow uncreatable and
     # instantiates it itself; nothing in this repository can change that.
-    [windows:uncreatable-type]=3
+    [windows:uncreatable-type]=6
 
     # FIFTY-ONE DELEGATE READS AND ONE PanelWindow SCOPE. Three of the
     # original fifty-four were Bar.qml's Components reading outer ids, and
@@ -428,7 +463,7 @@ declare -A BASELINE=(
     # genuinely has no single type to declare, and the facade for it is the
     # pair of functions every picker promises. Typing it would mean naming one
     # picker in the surface that is supposed to host any of them.
-    [windows:missing-property]=4
+    [windows:missing-property]=9
 
     # ONE Quickshell C++ TYPE AND ONE PanelWindow SCOPE. The type is
     # `QList<NotificationAction*>` read off a live notification in
@@ -436,7 +471,8 @@ declare -A BASELINE=(
     # declaratively -- it was two reads until the action filter hoisted one
     # into a plain `var`; the other is the `margins` from the paragraph above,
     # counted once in each category.
-    [windows:unresolved-type]=1
+    [windows:unresolved-type]=0
+    [windows:redundant-optional-chaining]=1
 
     # --- theme-probe: 6 warnings --------------------------------------------
     #
@@ -619,6 +655,49 @@ while IFS= read -r dir; do
         done
     } > "$dir/qmldir"
 done < <(find "$root" -type d | sort)
+
+# --- Quickshell modules that only re-export ---------------------------------
+#
+# QUICKSHELL.HYPRLAND CANNOT BE IMPORTED BY qmllint SINCE ARCH'S
+# qt6-declarative 6.12.0-4, and it took most of a red November to see that the
+# tree had not moved. Its installed qmldir declares no type of its own -- its
+# qmltypes is an empty `Module {}` -- and pulls everything in through `import`
+# lines naming four submodules (_Ipc, _FocusGrab, _GlobalShortcuts,
+# _SurfaceExtensions). Each submodule imports cleanly on its own; the parent
+# answers "Failed to import Quickshell.Hyprland", and every file that reads
+# `Hyprland.*` or creates a HyprlandFocusGrab then cascades into [import],
+# [unqualified] and [missing-property] findings about code that runs fine on the
+# desktop. Measured on the same tree, a96749d -- the last green run -- goes red
+# with today's qmllint exactly as master does.
+#
+# So the copy gets a flattened stand-in: a qmldir for the same module name that
+# lists the submodules' typeinfo files directly, written into the sandbox, which
+# is the first -I and so wins over /usr/lib/qt6/qml. Found by shape rather than
+# by name, so Quickshell.I3 (same layout) is covered and a module that grows
+# real types of its own drops out of this on its own. It changes what qmllint
+# can SEE, not what it is allowed to say: every finding behind these imports is
+# still counted.
+qs_system=/usr/lib/qt6/qml/Quickshell
+while IFS= read -r parent; do
+    parent_dir="$(dirname "$parent")"
+    parent_types="$(awk '/^typeinfo/ {print $2}' "$parent")"
+    [[ -n $parent_types ]] || continue
+    grep -q '^import ' "$parent" || continue
+    grep -q 'Component *{' "$parent_dir/$parent_types" && continue
+
+    shim="$sandbox/Quickshell/${parent_dir#"$qs_system"/}"
+    mkdir -p "$shim"
+    {
+        grep '^module ' "$parent"
+        while read -r _ submodule _; do
+            sub_dir="/usr/lib/qt6/qml/${submodule//.//}"
+            sub_types="$(awk '/^typeinfo/ {print $2}' "$sub_dir/qmldir")"
+            cp "$sub_dir/$sub_types" "$shim/"
+            echo "typeinfo $sub_types"
+            grep '^depends ' "$sub_dir/qmldir"
+        done < <(grep '^import ' "$parent")
+    } | awk '!seen[$0]++' > "$shim/qmldir"
+done < <(find "$qs_system" -name qmldir 2>/dev/null | sort)
 
 modules="$(find "$root" -name qmldir | wc -l)"
 swept="$(find "$root" -name '*.qml' -type f | wc -l)"
