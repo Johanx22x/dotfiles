@@ -73,7 +73,16 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      # labwc ships with `cap_sys_nice=ep` on its binary since 0.20.3-2, and
+      # the kernel refuses to exec a file whose file capabilities exceed the
+      # bounding set -- which in a default container lacks CAP_SYS_NICE. The
+      # result was "/usr/sbin/labwc: Operation not permitted" and both
+      # headless-compositor checks (scheme-pinning, shell-load) failing before
+      # the shell ever started. Granting the one capability it asks for is
+      # narrower than stripping it from the binary with setcap.
+      options: --cap-add=SYS_NICE
 
     steps:
       # BEFORE THE CHECKOUT, because actions/checkout falls back to downloading

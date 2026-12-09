@@ -25,13 +25,19 @@
 #   std::terminate, exit 134 -- and a container has no session to set one. It
 #   never uses the directory in this mode; it only insists that it exists.
 #
-#   --i-am-really-stupid, because a job in a container runs as root and
-#   Hyprland refuses to start as root without it: "Hyprland was launched with
-#   superuser privileges, but the privileges check is not omitted." The flag is
-#   named for the case it was written for, which is a real compositor session
-#   owned by root. This is not that: --verify-config reads a file, evaluates it
-#   and prints a verdict, and the alternative is creating a user in the
-#   container to run one parse as.
+#   NOT ROOT. A job in a container runs as root, and that used to be answered
+#   with --i-am-really-stupid. It stopped being enough in Hyprland 0.57: in
+#   --verify-config mode the instance path is empty, so after evaluating the
+#   config Hyprland opens its event socket at "/.socket2.sock" and hands it to
+#   a Wayland event loop that does not exist -- SIGSEGV, exit 139, and the
+#   verdict is never printed. As a normal user bind() on / fails, Hyprland
+#   logs "IPC will not work" and carries on, which is why this always passed
+#   on a desktop and failed in CI from November on. As root it fails exactly
+#   once per container: the first run leaves the socket file behind and every
+#   later bind() trips over it, which is what made it look intermittent.
+#   Fixed upstream (hyprwm/Hyprland#17159, merged 2026-12-07, not yet in a
+#   release); until then, as root, the parse runs as `nobody` through setpriv.
+#   That is also the honest answer to the old flag: nothing here needs root.
 #
 # With those two, --verify-config runs to a verdict with no seat, no DRM device
 # and no Wayland display.
@@ -56,6 +62,16 @@ export HOME="$sandbox/home" XDG_RUNTIME_DIR="$sandbox/run"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 trap 'rm -rf "$sandbox"' EXIT
 
+# Who Hyprland runs as -- see "NOT ROOT" above. The sandbox is handed to
+# `nobody` so it can read its HOME and keep a runtime dir of its own.
+hyprland_as=()
+if [[ $EUID -eq 0 ]]; then
+    chmod 755 "$sandbox"
+    chown 65534:65534 "$HOME" "$XDG_RUNTIME_DIR"
+    chmod 700 "$XDG_RUNTIME_DIR"
+    hyprland_as=(setpriv --reuid=65534 --regid=65534 --clear-groups)
+fi
+
 # --- Lua syntax -------------------------------------------------------------
 lua_files=()
 while IFS= read -r -d '' file; do lua_files+=("$file"); done \
@@ -75,7 +91,7 @@ if [[ -f $HYPR_CONFIG ]]; then
     note "Hyprland --verify-config"
     # Its own output is a wall of DEBUG lines with the verdict at the bottom;
     # only the tail is worth showing, and only when it is bad news.
-    if ! output="$(Hyprland --verify-config --i-am-really-stupid \
+    if ! output="$("${hyprland_as[@]}" Hyprland --verify-config \
                             --config "$HYPR_CONFIG" 2>&1)"; then
         fail "Hyprland rejected ${HYPR_CONFIG#"$REPO"/}"
         tail -n 5 <<<"$output" >&2

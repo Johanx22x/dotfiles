@@ -1318,7 +1318,7 @@ layer_state() {
 # draws nothing; anywhere else the plain background start is kept unchanged.
 spawn_daemon() {
     if command -v systemd-run >/dev/null 2>&1 &&
-       systemctl --user show-environment 2>/dev/null | grep -q '^WAYLAND_DISPLAY='; then
+       grep -q '^WAYLAND_DISPLAY=' < <(systemctl --user show-environment 2>/dev/null); then
         systemd-run --user --collect --quiet \
             --description="wallpaper: $1" -- "$@" && return 0
         warn "systemd-run could not start $1, starting it here"

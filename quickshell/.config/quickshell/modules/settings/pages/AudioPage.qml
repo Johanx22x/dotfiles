@@ -77,14 +77,14 @@ SettingsPage {
     // a pointer that has not moved yet, and the second click of a double
     // click would land on it. The default is marked, not moved.
     readonly property var sinks: {
-        root.nodeCount;
+        void root.nodeCount;
         return Pipewire.nodes.values
             .filter(n => n.type === PwNodeType.AudioSink)
             .sort((a, b) => (a.description ?? "").localeCompare(b.description ?? ""));
     }
 
     readonly property var sources: {
-        root.nodeCount;
+        void root.nodeCount;
         return Pipewire.nodes.values
             .filter(n => n.type === PwNodeType.AudioSource)
             .sort((a, b) => (a.description ?? "").localeCompare(b.description ?? ""));
@@ -94,7 +94,7 @@ SettingsPage {
     // would reshuffle the list while a slider in it is being dragged, and the
     // delegate under the pointer would become a different application's.
     readonly property var playing: {
-        root.nodeCount;
+        void root.nodeCount;
         return Pipewire.nodes.values
             .filter(n => n.type === PwNodeType.AudioOutStream)
             .sort((a, b) => a.id - b.id);
@@ -117,7 +117,7 @@ SettingsPage {
     // Scoped to capture streams on purpose. If this shell ever PLAYS a sound
     // of its own, that belongs in the list above like anything else.
     readonly property var recording: {
-        root.nodeCount;
+        void root.nodeCount;
         return Pipewire.nodes.values
             .filter(n => n.type === PwNodeType.AudioInStream
                 && n.properties?.["application.name"] !== "Quickshell Peak Detect")

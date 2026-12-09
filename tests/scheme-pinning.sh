@@ -196,7 +196,7 @@ assert_the_shell_pins() {
 
     # COMMENT LINES ARE DROPPED FIRST, because that file argues the design in
     # prose as well as implementing it, and prose is not a caller.
-    grep -E '"pinned"' "$THEME_QML" | grep -qvE '^[[:space:]]*(//|\*|/\*)' || die \
+    grep -qvE '^[[:space:]]*(//|\*|/\*)' < <(grep -E '"pinned"' "$THEME_QML") || die \
         "Theme.qml no longer names the palette source \"pinned\" outside a comment.
         Nothing then reads a manifest's pin, so the two transitions below would
         write a theme name and re-render nothing. If the design has changed,

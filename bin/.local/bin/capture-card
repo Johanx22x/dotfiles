@@ -67,10 +67,10 @@ ALAT="${CAP_ALAT:-20}"
 DEV=""
 for d in /dev/video*; do
     [ -e "$d" ] || continue
-    v4l2-ctl -d "$d" --info 2>/dev/null | grep -qi 'Signal HD60' || continue
+    grep -qi 'Signal HD60' < <(v4l2-ctl -d "$d" --info 2>/dev/null) || continue
     # /dev/videoN of the same card can be the metadata node; keep the one
     # that actually offers capture formats.
-    v4l2-ctl -d "$d" --list-formats-ext 2>/dev/null | grep -q 'NV12' || continue
+    grep -q 'NV12' < <(v4l2-ctl -d "$d" --list-formats-ext 2>/dev/null) || continue
     DEV="$d"; break
 done
 
