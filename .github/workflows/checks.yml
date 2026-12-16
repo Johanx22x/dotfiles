@@ -183,6 +183,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/bind-parity.py
 
+      # A setting nobody has touched has no file, so the script that owns it and
+      # the shell that shows it each fall back to a default of their own. The
+      # header of the test has what goes wrong when the two drift.
+      - name: The shell and the scripts agree on every default
+        if: ${{ !cancelled() }}
+        run: tests/state-defaults.py
+
       - name: A screenshot never costs the clipboard
         if: ${{ !cancelled() }}
         run: tests/screenshot.sh

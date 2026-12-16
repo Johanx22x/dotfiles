@@ -61,7 +61,8 @@ Singleton {
     // transitions; only real video needs the other backend.
     //
     // The remaining copy of this list is in wallpaper-switch, which cannot ask
-    // a running shell what it accepts. Change one, change the other.
+    // a running shell what it accepts. Change one, change the other;
+    // tests/state-defaults.py fails until you do.
     readonly property var wallpaperStillExtensions: ["jpg", "jpeg", "png", "webp", "bmp", "gif"]
     readonly property var wallpaperVideoExtensions: ["mp4", "webm", "mkv"]
 
