@@ -20,6 +20,7 @@ import Quickshell.Io
 import QtQuick
 import qs
 import qs.components
+import qs.modules.launcher
 
 Item {
     id: root
@@ -73,15 +74,30 @@ Item {
         root.selected = (root.selected + delta + root.count) % root.count;
     }
 
+    // Where the pointer last was, in this item's coordinates. Negative until
+    // it has been seen at all.
+    property point pointer: Qt.point(-1, -1)
+
+    // THE POINTER SELECTS WHEN IT MOVES, not when a row arrives under it. The
+    // list opens under a pointer that is standing still, and the arrow keys
+    // scroll rows past it; both count as "entered", and taking the selection
+    // from them meant Enter copied some older entry nobody had chosen.
+    function hover(area: MouseArea, index: int): void {
+        const at = area.mapToItem(root, area.mouseX, area.mouseY);
+        const moved = root.pointer.x >= 0
+            && (Math.abs(at.x - root.pointer.x) >= 1 || Math.abs(at.y - root.pointer.y) >= 1);
+
+        root.pointer = Qt.point(at.x, at.y);
+        if (moved)
+            root.selected = index;
+    }
+
     function activate(): void {
         const entry = root.entries[root.selected];
         if (!entry)
             return;
 
-        // decode and not the preview text: the preview is a description for
-        // binary entries and a TRUNCATION for long text ones, so pasting it
-        // would quietly hand over the wrong thing.
-        Quickshell.execDetached(["sh", "-c", `cliphist decode ${entry.id} | wl-copy`]);
+        Commands.restoreClipboard(entry.id, entry.preview);
         root.picked();
     }
 
@@ -180,9 +196,10 @@ Item {
             height: root.rowHeight
             radius: Theme.cardRadius - 6
 
-            color: row.index === root.selected
-                ? Qt.alpha(Theme.primary, 0.18)
-                : rowMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+            // No hover fill of its own: moving the pointer selects, so the only
+            // row it could mark is one under a pointer that has not moved, and
+            // that is a second highlight on a row Enter would not pick.
+            color: row.index === root.selected ? Qt.alpha(Theme.primary, 0.18) : "transparent"
 
             Behavior on color {
                 ColorAnimation { duration: Theme.animDuration }
@@ -257,7 +274,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
 
-                onEntered: root.selected = row.index
+                onPositionChanged: root.hover(rowMouse, row.index)
                 onClicked: {
                     root.selected = row.index;
                     root.activate();
