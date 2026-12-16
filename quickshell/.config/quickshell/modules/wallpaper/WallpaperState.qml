@@ -59,6 +59,17 @@ Singleton {
         root.isOpen = !root.isOpen;
     }
 
+    // Put one up. Closes first, so the crossfade happens on the desktop rather
+    // than behind a sheet that is on its way out.
+    //
+    // wallpaper-switch and not awww: the script is what also has the desktop
+    // recoloured. Applying the one already on screen is not a no-op either, it
+    // reapplies, which is the way back after a matugen template was edited.
+    function apply(path: string): void {
+        root.close();
+        Quickshell.execDetached(["wallpaper-switch", "set", path]);
+    }
+
     IpcHandler {
         target: "wallpaper"
 

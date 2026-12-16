@@ -541,7 +541,7 @@ Singleton {
     // typed: `./install.sh apply packages`. Somebody watching it should be
     // able to run it again without translating anything.
     //
-    // execDetached and not a Process: the terminal must outlive this shell.
+    // Detached and not a Process: the terminal must outlive this shell.
     // Anything that rewrites the .qml files underneath a running Quickshell
     // leaves it in a state it cannot be driven out of -- see takeUpdate below
     // for what that state actually is -- and a half-finished pacman
@@ -550,8 +550,7 @@ Singleton {
         if (!root.repoKnown || ids.length === 0)
             return;
 
-        Quickshell.execDetached(["kitty", "--hold", "--directory", root.repoDir,
-                                 "-e", "./install.sh", "apply"].concat(ids));
+        Terminal.runAndHold(["./install.sh", "apply", ...ids], root.repoDir);
     }
 
     // ---------------- How far the checkout is from origin ----------------
@@ -905,8 +904,7 @@ Singleton {
         if (!root.repoKnown)
             return;
 
-        Quickshell.execDetached(["kitty", "--hold", "--directory", root.repoDir,
-                                 "-e", "sh", "-c", root.takeUpdateScript]);
+        Terminal.runAndHold(["sh", "-c", root.takeUpdateScript], root.repoDir);
     }
 
     // ---------------- Opening the page ----------------

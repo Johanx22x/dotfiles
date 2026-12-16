@@ -53,30 +53,25 @@ PanelWindow {
     // The entries, in order of how much they cost you: log out, then restart,
     // then the one that leaves the machine off.
     //
-    // `command` is passed to execDetached as a list, never a string, so
-    // nothing goes through a shell that does not need one.
+    // What each one does is PowerMenuState's, including closing this first.
     readonly property var actions: [
         {
             glyph: Icons.logout,
             label: "Log out",
             accent: Theme.warning,
-            // The ONE action that is not a command, because the right way to
-            // end a session depends on what is drawing it: each compositor
-            // backend asks its own first and falls back to logind, which works
-            // even on a compositor nothing here knows about.
-            perform: () => Compositor.logout()
+            perform: () => PowerMenuState.logout()
         },
         {
             glyph: Icons.restart,
             label: "Restart",
             accent: Theme.critical,
-            command: ["systemctl", "reboot"]
+            perform: () => PowerMenuState.reboot()
         },
         {
             glyph: Icons.power,
             label: "Shut down",
             accent: Theme.critical,
-            command: ["systemctl", "poweroff"]
+            perform: () => PowerMenuState.poweroff()
         }
     ]
 
@@ -96,20 +91,7 @@ PanelWindow {
 
     function activate(): void {
         if (root.selected >= 0)
-            root.run(root.actions[root.selected]);
-    }
-
-    // Close first: the menu should be gone before the compositor starts
-    // tearing the session down, or the last frame on screen is a
-    // half-dismissed sheet.
-    // Takes the ACTION rather than its command: one of them is a call into the
-    // compositor facade instead of a process to spawn.
-    function run(action: var): void {
-        PowerMenuState.close();
-        if (action.perform)
-            action.perform();
-        else
-            Quickshell.execDetached(action.command);
+            root.actions[root.selected].perform();
     }
 
     screen: modelData
@@ -292,7 +274,7 @@ PanelWindow {
                         // Pointing at a card also arms it for the keyboard,
                         // so the two never disagree about which one is next.
                         onEntered: root.selected = card.index
-                        onClicked: root.run(card.modelData)
+                        onClicked: card.modelData.perform()
                     }
                 }
             }

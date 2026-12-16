@@ -26,6 +26,7 @@ pragma Singleton
 
 import Quickshell
 import Quickshell.Io
+import qs
 
 Singleton {
     id: root
@@ -55,6 +56,22 @@ Singleton {
 
     function toggle(): void {
         root.isOpen = !root.isOpen;
+    }
+
+    // Start a desktop entry. Closes first, like everything the launcher does.
+    //
+    // runInTerminal is Terminal=true in the desktop file: ranger, btop and
+    // friends need a terminal to live in, and nothing else will open one.
+    function launch(entry: var): void {
+        if (!entry)
+            return;
+
+        root.close();
+
+        if (entry.runInTerminal)
+            Terminal.run(entry.command);
+        else
+            Quickshell.execDetached(entry.command);
     }
 
     IpcHandler {
