@@ -19,10 +19,15 @@
 #  OFF UNTIL SOMEBODY TURNS IT ON. Having OpenRGB installed does not mean
 #  wanting a wallpaper to repaint lights that were set up by hand.
 #
-#  `follow` NEVER MAKES ANYBODY WAIT. OpenRGB looks for the hardware every time
-#  it starts, which takes over four seconds here, so the work is left to a
-#  process of its own. It also does nothing when the colour has not changed,
-#  because the wallpaper rotates all day and rarely moves the accent.
+#  THE HARDWARE IS SEARCHED ONCE PER SESSION AND NOT ONCE PER COLOUR. Every
+#  OpenRGB that starts by itself probes the memory bus. After a few dozen of
+#  those in one boot, one of two DDR5 modules here stopped identifying itself
+#  and no longer took a colour. So one OpenRGB server stays up, and colours are
+#  sent to it with --nodetect, which never looks for hardware.
+#
+#  `follow` returns at once and leaves the work to a process of its own: the
+#  first one of a session waits for that search. It does nothing when the colour
+#  has not changed.
 # =============================================================
 set -euo pipefail
 
@@ -41,6 +46,11 @@ PALETTE="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/colors.json"
 SENT_FILE="${XDG_RUNTIME_DIR:-/tmp}/desktop-lights-$UID"
 
 DEFAULT_BRIGHTNESS=20
+
+# The server's output, and also the record that this session already started
+# one. `start_server` is where that matters.
+SERVER_LOG="${XDG_RUNTIME_DIR:-/tmp}/desktop-lights-$UID.log"
+SERVER_UNIT=desktop-lights-openrgb
 
 usage() {
     awk 'NR > 1 && /^# =====/ { if (seen++) exit; next }
@@ -94,14 +104,56 @@ already_sent() {
     [[ -r $SENT_FILE && "$(<"$SENT_FILE")" == "$1" ]]
 }
 
+# Whether a server answers and has devices. Asked this way because OpenRGB exits
+# 0 even when it set nothing. A server somebody else started will do.
+server_ready() {
+    [[ -n "$(timeout 10 openrgb --nodetect --list-devices 2>/dev/null)" ]]
+}
+
+detection_done() {
+    grep -q 'Detection completed' "$SERVER_LOG" 2>/dev/null
+}
+
+start_server() {
+    rm -f "$SERVER_LOG"
+    : > "$SERVER_LOG"
+
+    # A unit and not a background process, so it outlives whoever called this.
+    # -v is what makes it print that the detection is over.
+    systemd-run --user --quiet --collect --unit="$SERVER_UNIT" \
+        --description="OpenRGB server (desktop-lights)" \
+        --property="StandardOutput=append:$SERVER_LOG" \
+        openrgb --server -v || die "could not start the OpenRGB server"
+
+    # It answers before it has found everything, and a colour sent then would
+    # miss the devices still to come.
+    wait_until 150 0.2 detection_done || die "OpenRGB did not finish looking for devices"
+    wait_until 25 0.2 server_ready \
+        || die "OpenRGB sees no device (is the i2c-dev module loaded?)"
+
+    # Its startup profile, if there is one, is loaded just after that.
+    sleep 1
+}
+
 # Run under the lock, so two changes in a row do not both talk to the hardware.
 # The palette is read in here and not before: whoever waited sends the newest
 # colour, and the ones queued behind find it already sent.
+#
+# $1 is who wants it. `person` sends whatever was sent before, and may start
+# the server again. `palette` may only start the first one of the session: a
+# server that keeps dying would otherwise search the hardware on every change.
 send() {
-    local force="$1" colour
+    local who="$1" colour
     colour="$(led_colour)" || die "no accent to read in $PALETTE"
-    if (( ! force )) && already_sent "$colour"; then
+    if [[ $who == palette ]] && already_sent "$colour"; then
         return 0
+    fi
+
+    if ! server_ready; then
+        if [[ $who == palette && -e $SERVER_LOG ]]; then
+            return 0
+        fi
+        start_server
     fi
 
     # Forgotten before sending: going back to the old colour while this one is on
@@ -109,8 +161,8 @@ send() {
     rm -f "$SENT_FILE"
 
     # No mode is named, so OpenRGB picks the one that takes a plain colour on
-    # each device. It uses a running OpenRGB server when there is one.
-    timeout 60 openrgb --color "$colour" >/dev/null 2>&1 \
+    # each device.
+    timeout 10 openrgb --nodetect --color "$colour" >/dev/null 2>&1 \
         || die "OpenRGB could not set the LEDs to #$colour"
     printf '%s\n' "$colour" > "$SENT_FILE"
 }
@@ -139,24 +191,24 @@ case "${1:-show}" in
     show)
         if enabled; then echo "enabled:    1"; else echo "enabled:    0"; fi
         echo "brightness: $(brightness)"
+        if command -v openrgb >/dev/null && server_ready; then
+            echo "server:     running"
+        else
+            echo "server:     not running"
+        fi
         ;;
     on)
-        command -v openrgb >/dev/null || die "openrgb is not installed"
-        # Asked here because a colour sent to no device at all still exits 0.
-        # On its own run: given --color as well, OpenRGB lists and sets nothing.
-        [[ -n "$(timeout 60 openrgb --list-devices 2>/dev/null)" ]] \
-            || die "OpenRGB sees no device (is the i2c-dev module loaded?)"
+        apply person
         state_set "$STATE_FILE" enabled 1
-        apply 1
         ;;
     off) state_set "$STATE_FILE" enabled 0 ;;
     brightness)
         valid_brightness "${2:-}" || die "brightness goes from 1 to 255"
         state_set "$STATE_FILE" brightness "$2"
-        if enabled; then apply 0; fi
+        if enabled; then apply person; fi
         ;;
-    apply)          apply 1 ;;
-    apply-changed)  apply 0 ;;
+    apply)          apply person ;;
+    apply-changed)  apply palette ;;
     follow)         follow ;;
     -h|--help|help) usage ;;
     *) die "unknown command '$1' (try: desktop-lights --help)" ;;

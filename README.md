@@ -468,7 +468,8 @@ desktop with one application quietly out of step.
 until `desktop-lights on`, and dim on purpose: `desktop-lights brightness` takes
 the strongest channel, 1 to 255, and starts at 20. `desktop-lights off` leaves
 the LEDs as they are. It needs the `openrgb` package, which is in the optional
-hardware group.
+hardware group, and keeps one OpenRGB server running so that the hardware is
+searched once per session and not on every colour.
 
 **Zen needs one thing done by hand.** Its theming reads out of a profile with a
 fixed name, `~/.zen/rice`: a stable path is the only thing stow and matugen can
