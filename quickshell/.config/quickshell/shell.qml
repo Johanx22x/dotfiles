@@ -222,6 +222,26 @@ ShellRoot {
         Component.onCompleted: Surfaces.armed
     }
 
+    // A MONITOR THAT COMES BACK GETS ITS VIDEO WALLPAPER BACK. One of the two
+    // programs that can play it only opens its surfaces at startup, and this
+    // process is the one that already hears about monitors on every compositor.
+    // The script decides whether there is anything to do, and usually there is
+    // not. The delay lets a monitor that is dropped and re-added settle first.
+    Timer {
+        id: wallpaperRepair
+
+        interval: 1500
+        onTriggered: Quickshell.execDetached(["wallpaper-switch", "repair"])
+    }
+
+    Connections {
+        target: Quickshell
+
+        function onScreensChanged(): void {
+            wallpaperRepair.restart();
+        }
+    }
+
     // EVERY SURFACE BELOW IS THE SAME SHAPE, and the shape is the seam. This
     // file says WHAT exists and on which screens; the `file` is a path inside
     // whatever theme is current and is the only thing that changes between

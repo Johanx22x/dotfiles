@@ -561,9 +561,9 @@ overview {
 // nothing else. `place-within-backdrop` pins it to the backdrop instead, so
 // opening the overview reveals the wallpaper rather than a void.
 //
-// Both backends are matched: awww draws stills and mpvpaper draws videos, and
-// which one is up depends on the wallpaper rather than on anything configured
-// here -- see the wallpaper-switch script.
+// Every backend is matched: awww draws stills, mpvpaper or skwd-wall-vk draws
+// videos, and which one is up depends on the wallpaper rather than on anything
+// configured here -- see the wallpaper-switch script.
 //
 // THE NAME TO MATCH IS THE LAYER SURFACE'S, NOT THE COMMAND'S, and for stills
 // the two differ: the binary you call is `awww`, but the surface belongs to
@@ -577,7 +577,7 @@ overview {
 //
 //   niri msg layers | grep Namespace
 layer-rule {
-    match namespace="^(awww-daemon|mpvpaper)$"
+    match namespace="^(awww-daemon|mpvpaper|skwd-wall-vk)$"
     place-within-backdrop true
 }
 

@@ -476,6 +476,12 @@ A wallpaper can also be a video: `mp4` `webm` `mkv` play through mpvpaper with
 hardware decoding, and keep playing when covered, while stills and animated GIFs
 go through awww.
 
+There is a second, lighter video engine to try: `yay -S skwd-paper-bin`, then
+`wallpaper-switch engine skwd`. It uses a fifth of the processor time and less
+video memory, and fades between videos. It is a beta, so mpvpaper stays the
+default and takes over any video the other one does not draw.
+`wallpaper-switch engine mpvpaper` goes back.
+
 You pick one by looking at it. **SUPER + SHIFT + W** opens a fullscreen carousel
 of the collection — five cards at a time, the middle one large and, if it is a
 live wallpaper, playing. Enter applies, Escape leaves the desktop as it was. The

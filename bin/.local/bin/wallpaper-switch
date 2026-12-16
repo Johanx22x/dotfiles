@@ -8,6 +8,10 @@
 #   wallpaper-switch reapply  reapply the current one
 #   wallpaper-switch still    freeze the current one to a still frame (see below)
 #   wallpaper-switch playing  exit 0 if a video is playing, 1 if not
+#   wallpaper-switch repair   put the video back on a monitor that lost it
+#   wallpaper-switch engine   print which program plays videos
+#   wallpaper-switch engine skwd|mpvpaper
+#                             use that one from now on
 #   wallpaper-switch dir      print the collection's folder
 #   wallpaper-switch dir PATH use a different folder from now on
 #   wallpaper-switch thumbs   pre-build the thumbnail of every wallpaper, plus
@@ -95,10 +99,13 @@ TRANSITION_BEZIER="${TRANSITION_BEZIER:-.42,0,.58,1}"
 #                 at twice the size. Adding correct-downscaling back spent
 #                 memory and came no closer.
 #
+# --quiet keeps the playback position out of the journal. It was written there
+# twice a second for as long as a video played: 6774 lines in one hour.
+#
 # Do NOT judge either with mpv's own `screenshot window`: it came back
 # byte-identical for every scaler tried, so it is not showing what is drawn.
 IPC_SOCKET="${MPVPAPER_IPC:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mpvpaper.sock}"
-MPV_OPTIONS="${MPV_OPTIONS:---no-audio --loop-file=inf --panscan=1.0 --profile=fast --hwdec=auto --hwdec-extra-frames=2 --input-ipc-server=$IPC_SOCKET}"
+MPV_OPTIONS="${MPV_OPTIONS:---no-audio --loop-file=inf --quiet --panscan=1.0 --profile=fast --hwdec=auto --hwdec-extra-frames=2 --input-ipc-server=$IPC_SOCKET}"
 
 # Never pause the live wallpaper when another surface covers it or enters
 # fullscreen. Keep this empty even if the caller exports MPVPAPER_FLAGS.
@@ -808,24 +815,66 @@ sweep_dirs() {
 # options at the top of the file. The rest of the script, and `gs`, only ask for
 # one of these, so another player is a change here and nowhere else:
 #
-#   video_available     can it be used at all
-#   video_pids          the processes playing right now, on one line
-#   video_start FILE    put FILE on every output, without waiting for it
-#   video_swap SRC FILE play FILE instead, if SRC is still the wallpaper
-#   video_capture OUT   write the frame on screen to OUT
-#   video_stop          end it, and return once its memory is back
+#   video_engine             the one to use: skwd or mpvpaper
+#   video_available ENGINE   can it be used at all
+#   video_layer ENGINE       the namespace of its layer surface
+#   video_pids               the processes playing right now, on one line
+#   video_start ENGINE FILE  put FILE on every output, without waiting for it
+#   video_handover FILE      have the running player fade to FILE, if it can
+#   video_swap SRC FILE      play FILE instead, if SRC is still the wallpaper
+#   video_capture OUT        write the frame on screen to OUT
+#   video_stop               end it, and return once its memory is back
 #
-# VIDEO_LAYER is the namespace of its layer surface, which is how the compositor
-# is asked whether it is drawing. niri's config.kdl matches the same name to keep
-# the wallpaper in the overview's backdrop, and that one cannot be read from here.
-VIDEO_LAYER="mpvpaper"
+# The namespace is how the compositor is asked whether the video is drawing.
+# niri's config.kdl matches the same names to keep the wallpaper in the
+# overview's backdrop, and those cannot be read from here.
+#
+# ---- The two engines ----
+# mpvpaper is the default. skwd is `skwd-wall-vk`, the renderer out of
+# https://github.com/liixini/skwd-paper, run directly and without its daemon. It
+# hands the decoded frame to the compositor instead of redrawing it once per
+# monitor. Measured on 2026-12-16 with the same 4K 60 fps clip on two monitors:
+#
+#                        CPU     video memory   card power
+#   mpvpaper, tuned      17%     637 MiB        52 W
+#   skwd                 3.5%    441 MiB        46 W
+#
+# It is a beta, so it is asked for with `wallpaper-switch engine skwd`, and a
+# video it does not draw is given to mpvpaper instead.
+#
+# WHAT IT DOES NOT DO is come back on a monitor that went away and returned;
+# mpvpaper does. niri drops and re-adds one at almost every boot here, so the
+# shell runs `wallpaper-switch repair` when the monitors change.
+ENGINE_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper-video-engine"
 
-video_available() {
-    command -v mpvpaper >/dev/null
+video_engine() {
+    local engine="${WALLPAPER_VIDEO_ENGINE:-}"
+    [[ -z "$engine" && -r "$ENGINE_STATE" ]] && engine="$(<"$ENGINE_STATE")"
+    [[ "$engine" == "skwd" ]] || engine="mpvpaper"
+
+    if [[ "$engine" == "skwd" ]] && ! video_available skwd; then
+        warn "skwd-wall-vk is not installed (yay -S skwd-paper-bin), using mpvpaper"
+        engine="mpvpaper"
+    fi
+    printf '%s\n' "$engine"
 }
 
+video_layer() {
+    case "$1" in
+        skwd) printf 'skwd-wall-vk\n' ;;
+        *)    printf 'mpvpaper\n' ;;
+    esac
+}
+
+# The command and the namespace are the same word for both of them.
+video_available() {
+    command -v "$(video_layer "$1")" >/dev/null
+}
+
+# Either engine, whichever is configured: the one that is playing may well be
+# the one that was configured before.
 video_pids() {
-    pgrep -x -u "$(id -u)" mpvpaper 2>/dev/null | tr '\n' ' '
+    pgrep -x -u "$(id -u)" 'mpvpaper|skwd-wall-vk' 2>/dev/null | tr '\n' ' '
 }
 
 # No -f any more. Forking was how this held the process open when the
@@ -838,10 +887,107 @@ video_pids() {
 # since spawn_daemon only reports whether it got off the ground. That is
 # already wait_for_new_layer's job below: no surface means nothing is torn
 # down and the wallpaper that was up stays up.
+#
+# skwd takes its orders on stdin and exits when that closes, so it is given a
+# fifo it holds open itself. Nothing else needs the name afterwards -- the fifo
+# is reached through /proc/PID/fd/0 -- so it is gone before playback starts and
+# cannot be left behind or shared by two players during a handover.
 video_start() {
+    local engine="$1" file="$2" output="$MPVPAPER_OUTPUT" fifo
+
+    if [[ "$engine" == "skwd" ]]; then
+        [[ "$output" == "ALL" ]] && output="*"
+        fifo="$(mktemp -u "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wallpaper-video.XXXXXX")"
+        mkfifo -m 600 "$fifo" || return 1
+        # shellcheck disable=SC2016  # expanded by the inner bash, not here
+        spawn_daemon env RUST_LOG=warn bash -c \
+            'exec 0<>"$1"; rm -f -- "$1"; shift; exec "$@"' _ "$fifo" \
+            skwd-wall-vk "$output" "$file" \
+            --fill-mode fill --layer background --mute true --persist
+        return
+    fi
+
     # shellcheck disable=SC2086  # both are lists of flags, deliberately split
-    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "$MPV_OPTIONS" "$MPVPAPER_OUTPUT" "$1"
+    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "$MPV_OPTIONS" "$output" "$file"
 }
+
+# The running skwd, if there is exactly one.
+skwd_pid() {
+    local pids
+    pids="$(pgrep -x -u "$(id -u)" skwd-wall-vk 2>/dev/null)"
+    [[ "$pids" =~ ^[0-9]+$ ]] && printf '%s\n' "$pids"
+}
+
+# Send the JSON object $2 to the skwd with pid $1. Read-write, because opening a
+# fifo for writing alone blocks if the other end is gone.
+skwd_send() {
+    printf '%s\n' "$2" 1<>"/proc/$1/fd/0"
+} 2>/dev/null
+
+# Is $2 the only video the skwd with pid $1 has open? It reports nothing back,
+# and this is better than a report: during a fade it holds both files, and a
+# file it could not play is never kept.
+skwd_plays_only() {
+    local fd target seen=1
+    for fd in "/proc/$1/fd/"*; do
+        target="$(readlink "$fd" 2>/dev/null)" || continue
+        is_video "$target" || continue
+        [[ "$target" == "$2" ]] || return 1
+        seen=0
+    done
+    return "$seen"
+}
+
+# One process fading from one video to the next, instead of two at once. Any
+# reason it cannot be done is a non-zero return, and the caller starts afresh.
+video_handover() {
+    local file="$1" pid
+    pid="$(skwd_pid)" || return 1
+    [[ -n "$pid" ]] || return 1
+    skwd_on_every_output || return 1
+    skwd_plays_only "$pid" "$file" && return 0
+
+    skwd_send "$pid" "$(jq -cn --arg to "$file" --arg seconds "$TRANSITION_DURATION" \
+        '{to: $to, shader: "fade", duration_ms: ($seconds | tonumber * 1000 | round)}')" \
+        || return 1
+    wait_until 100 0.05 skwd_plays_only "$pid" "$file"
+}
+
+skwd_on_every_output() {
+    if compositor is niri 2>/dev/null; then
+        local outputs
+        outputs="$(niri msg -j outputs 2>/dev/null | jq '[.[] | select(.logical)] | length' 2>/dev/null)"
+        [[ "$outputs" =~ ^[1-9][0-9]*$ ]] || return 1
+        [[ "$(layer_count skwd-wall-vk)" -ge "$outputs" ]]
+    else
+        layer_pid_on_every_hypr_output skwd-wall-vk ""
+    fi
+}
+
+# skwd's `freeze` writes the whole decoded frame. Its `snapshot`, which takes an
+# output, came back cropped on one monitor and black on the other.
+#
+# THE COLOURS HAVE TO BE PUT RIGHT: it converts with the BT.601 matrix whatever
+# the video says, and HD video is BT.709, so reds came out visibly deeper than
+# on screen. The filter undoes that conversion and does the right one.
+skwd_capture() {
+    local pid="$1" out="$2" raw rc=1
+    command -v ffmpeg >/dev/null || return 1
+    # skwd refuses to write over a file, so it gets a name that is free.
+    raw="$(mktemp -u "${out%/*}/wallpaper-frame.XXXXXX.ppm")"
+
+    if skwd_send "$pid" "$(jq -cn --arg path "$raw" '{freeze: $path}')" &&
+       wait_until 60 0.05 test -s "$raw"; then
+        ffmpeg -y -loglevel error -f image2 -c:v ppm -i "$raw" -vf "$SKWD_COLOUR_FIX" \
+            -frames:v 1 -update 1 "$out" >/dev/null 2>&1 && rc=0
+    fi
+    rm -f -- "$raw" "$raw.error"
+    return "$rc"
+}
+
+SKWD_COLOUR_FIX="scale=out_color_matrix=bt601:out_range=tv,format=yuv444p"
+SKWD_COLOUR_FIX+=",setparams=colorspace=bt709"
+SKWD_COLOUR_FIX+=",scale=in_color_matrix=bt709:in_range=tv,format=rgb24"
 
 # THE FRAME THAT IS ACTUALLY ON SCREEN, full size, written to $1.
 #
@@ -855,7 +1001,14 @@ video_start() {
 # no socket because mpvpaper was started without the option, no python, mpv not
 # answering -- is a plain non-zero return, and the caller falls back.
 video_capture() {
-    local out="$1"
+    local out="$1" pid
+    pid="$(skwd_pid)"
+    if [[ -n "$pid" ]]; then
+        rm -f "$out"
+        skwd_capture "$pid" "$out" && [[ -s "$out" ]]
+        return
+    fi
+
     [[ -S "$IPC_SOCKET" ]] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
     rm -f "$out"
@@ -1006,7 +1159,7 @@ video_stop() {
         sleep 0.05
     done
 
-    warn "mpvpaper ${pids% } would not stop"
+    warn "video player ${pids% } would not stop"
     return 1
 }
 
@@ -1018,6 +1171,23 @@ video_stop() {
 if [[ "$MODE" == "playing" ]]; then
     pids="$(video_pids)"
     [[ -n "${pids// /}" ]]
+    exit
+fi
+
+# ---------------------------------------------------------------
+# engine -- which program plays videos
+# ---------------------------------------------------------------
+if [[ "$MODE" == "engine" ]]; then
+    case "${2:-}" in
+        "") video_engine ;;
+        skwd|mpvpaper)
+            video_available "$2" || die "$2 is not installed"
+            mkdir -p "$(dirname "$ENGINE_STATE")"
+            printf '%s\n' "$2" > "$ENGINE_STATE"
+            echo "Video engine: $2, from the next wallpaper on (wallpaper-switch reapply for this one)"
+            ;;
+        *) die "unknown engine '$2' (use skwd|mpvpaper)" ;;
+    esac
     exit
 fi
 
@@ -1271,11 +1441,17 @@ case "$MODE" in
         [[ -f "$CURRENT" ]] || die "no current wallpaper to reapply"
         TARGET="$CURRENT"
         ;;
+    repair)
+        # Asked for whenever the monitors change, so having nothing to do is the
+        # usual case and not an error. mpvpaper looks after itself.
+        [[ -f "$CURRENT" && -n "$(skwd_pid)" ]] || exit 0
+        TARGET="$CURRENT"
+        ;;
     still)
         [[ -f "$CURRENT" ]] || die "no current wallpaper to freeze"
         TARGET="$CURRENT"
         ;;
-    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|playing|dir|thumbs)" ;;
+    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|playing|repair|engine|dir|thumbs)" ;;
 esac
 
 # ---------------------------------------------------------------
@@ -1550,7 +1726,10 @@ apply_image() {
 }
 
 apply_video() {
-    video_available || die "mpvpaper is not installed (yay -S mpvpaper)"
+    # $2 is for the retry at the bottom. Everybody else leaves it out.
+    local engine="${2:-$(video_engine)}" layer
+    layer="$(video_layer "$engine")"
+    video_available "$engine" || die "$layer is not installed (yay -S mpvpaper)"
 
     # WHAT PLAYS IS NOT ALWAYS WHAT WAS CHOSEN. $1 is the wallpaper -- the path
     # the state file records, the palette is drawn from and all four caches key
@@ -1558,8 +1737,15 @@ apply_video() {
     # screens can show, when that is worth doing and there is a copy ready.
     # Everything outside this function goes on dealing in the original, which is
     # the only reason substituting here is safe.
-    local file
-    file="$(playback_for "$1")"
+    #
+    # NOT FOR skwd, which plays the original: there the smaller copy saves 24 MiB
+    # and 3 W, which does not pay for encoding it.
+    local file="$1"
+    if [[ "$engine" == "skwd" ]]; then
+        video_handover "$file" && return 0
+    else
+        file="$(playback_for "$1")"
+    fi
 
     # Noted, NOT killed. Going from one video to another, this is the only
     # thing on screen, and stopping it here is what put the compositor's
@@ -1578,17 +1764,25 @@ apply_video() {
     # behind, four deep, all still playing the first video.
     local old_pids old_layers
     old_pids="$(video_pids)"
-    old_layers="$(layer_state "$VIDEO_LAYER")"
+    old_layers="$(layer_state "$layer")"
 
-    video_start "$file" || die "mpvpaper could not play the video"
+    video_start "$engine" "$file" || die "$layer could not play the video"
 
     # Nothing is torn down until the new video is genuinely on the layer. If it
     # never gets there, both the old backends are left exactly as they were:
     # a wallpaper that did not change is a better failure than a black screen.
-    if wait_for_new_layer "$VIDEO_LAYER" "$old_layers"; then
+    if wait_for_new_layer "$layer" "$old_layers"; then
         awww kill >/dev/null 2>&1
         # shellcheck disable=SC2086  # a pid list, deliberately split
         [[ -n "${old_pids// /}" ]] && kill $old_pids 2>/dev/null
+    elif [[ "$engine" == "skwd" ]]; then
+        # Only the one started here: what was up before stays until mpvpaper is.
+        local pid
+        for pid in $(video_pids); do
+            [[ " $old_pids " == *" $pid "* ]] || kill "$pid" 2>/dev/null
+        done
+        warn "skwd did not draw $(basename "$1"), playing it with mpvpaper"
+        apply_video "$1" mpvpaper
     else
         die "new video wallpaper did not draw on every monitor; keeping the previous wallpaper"
     fi
@@ -1663,9 +1857,33 @@ if [[ "$MODE" == "still" ]]; then
     exit 0
 fi
 
+# ---------------------------------------------------------------
+# 4c. repair -- a monitor came back and the video did not
+# ---------------------------------------------------------------
+# skwd opens its surfaces once, at startup, so the only way onto a new monitor is
+# a new process. It starts the video over on the others, which is why a desktop
+# that is already covered is left alone.
+#
+# The wait is for a wallpaper being applied at this very moment, at login above
+# all, to finish covering the monitors by itself.
+if [[ "$MODE" == "repair" ]]; then
+    is_video "$TARGET" || exit 0
+    wait_until 8 0.25 skwd_on_every_output && exit 0
+    [[ -n "$(skwd_pid)" ]] || exit 0
+    apply_video "$TARGET"
+    echo "wallpaper: $(basename "$TARGET") is back on every monitor"
+    exit 0
+fi
+
+# THE FRAME COMES FIRST, though only the palette below needs it. A file ffmpeg
+# gets no picture out of is one nothing can play, and finding that out after the
+# old wallpaper was gone left the desktop with none.
 if is_video "$TARGET"; then
+    PALETTE_SOURCE="$(frame_for "$TARGET")" \
+        || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
     apply_video "$TARGET"
 else
+    PALETTE_SOURCE="$TARGET"
     apply_image "$TARGET"
 fi
 
@@ -1676,13 +1894,8 @@ echo "$TARGET" > "$STATE_FILE"
 # ---------------------------------------------------------------
 # matugen takes an image and only an image: handed an mp4 it does not fail
 # politely, it panics on "Unsupported(PathExtension)". So a video is coloured
-# from the frame extracted above -- the same cached file the pickers draw.
-PALETTE_SOURCE="$TARGET"
-if is_video "$TARGET"; then
-    PALETTE_SOURCE="$(frame_for "$TARGET")" \
-        || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
-fi
-
+# from the frame extracted in section 4 -- the same cached file the pickers draw.
+#
 # WRITTEN DOWN AND NOT PASSED ALONG, so that a colour change which is not a
 # wallpaper change can find it too. Which image a video is coloured from is this
 # script's knowledge; leaving the answer in a file is what lets `desktop-scheme`
