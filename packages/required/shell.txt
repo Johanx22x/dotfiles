@@ -5,9 +5,9 @@
 # settings window -- and not the login shell, which lives in desktop.txt with
 # the rest of the terminal.
 #
-# awww and mpvpaper are one feature between them: a still or an animated GIF
-# goes through awww, a video wallpaper through mpvpaper, and wallpaper-switch
-# picks by extension. matugen is what turns the image into the accent palette
+# awww, skwd-paper-bin and mpvpaper are one feature between them: a still or an
+# animated GIF goes through awww, a video wallpaper through skwd-paper-bin, and
+# mpvpaper plays the videos that one does not. wallpaper-switch picks. matugen is what turns the image into the accent palette
 # every other file here reads.
 #
 # wl-gammarelay-rs is the niri half of the blue light filter and is listed here
@@ -47,6 +47,7 @@ qt6-multimedia-ffmpeg
 qt6-wayland
 qt6ct
 quickshell
+skwd-paper-bin
 ttf-dejavu
 ttf-jetbrains-mono-nerd
 ttf-liberation
