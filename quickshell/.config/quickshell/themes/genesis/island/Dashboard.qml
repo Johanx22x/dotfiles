@@ -645,7 +645,7 @@ Item {
     FileView {
         id: wallpaperFile
 
-        path: `${Config.cacheDir}/wallpaper-current`
+        path: Config.wallpaperCurrentPath
         watchChanges: true
         printErrors: false
 

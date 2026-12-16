@@ -67,7 +67,7 @@ SettingsPage {
     FileView {
         id: stateFile
 
-        path: `${Quickshell.env("HOME")}/.cache/wallpaper-current`
+        path: Config.wallpaperCurrentPath
         watchChanges: true
         onFileChanged: {
             reload();

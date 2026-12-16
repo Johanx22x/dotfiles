@@ -903,6 +903,12 @@ Singleton {
         }
     }
 
+    // WHICH ONE IS UP. wallpaper-switch writes this file and every view that
+    // marks the current wallpaper reads it, through here, so there is one
+    // spelling of the path on this side. It was four, and one of them followed
+    // $XDG_CACHE_HOME while the other three and the script did not.
+    readonly property string wallpaperCurrentPath: `${root.cacheDir}/wallpaper-current`
+
     // ---------------- What a wallpaper can be ----------------
     //
     // Here for the same reason wallpaperDir is: the two views each had their

@@ -297,7 +297,7 @@ PanelWindow {
     FileView {
         id: stateFile
 
-        path: `${Quickshell.env("HOME")}/.cache/wallpaper-current`
+        path: Config.wallpaperCurrentPath
         watchChanges: true
         onFileChanged: reload()
         // A machine that has never changed its wallpaper has no state file.
