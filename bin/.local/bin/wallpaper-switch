@@ -74,8 +74,26 @@ TRANSITION_BEZIER="${TRANSITION_BEZIER:-.42,0,.58,1}"
 # rather than a fixed one: see capture_live_frame below. mpv only listens on a
 # socket if it is told to at startup, so the option has to be here, not at the
 # moment the frame is wanted.
+#
+# --profile=fast and --hwdec-extra-frames=2 are about VIDEO MEMORY, and they are
+# what a wallpaper can do without rather than a compromise on it. Measured on
+# 2026-12-16 with one 60 fps clip at 3414x1920 on both monitors: 973 MiB before,
+# 637 with the two of them, and a few watts less drawn by the card.
+#
+#   extra-frames  mpv keeps 6 spare decoder surfaces for filters and for frames
+#                 queued ahead. Nothing here filters, so they sat unused. The
+#                 picture is the same to the byte, and every clip in the
+#                 collection plays with no dropped frame.
+#   profile=fast  bilinear scaling and no correction passes. Compared on the
+#                 composited output at the 3/4 reduction the 1440p monitor asks
+#                 for, it lands 43 dB from the default and cannot be told apart
+#                 at twice the size. Adding correct-downscaling back spent
+#                 memory and came no closer.
+#
+# Do NOT judge either with mpv's own `screenshot window`: it came back
+# byte-identical for every scaler tried, so it is not showing what is drawn.
 IPC_SOCKET="${MPVPAPER_IPC:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mpvpaper.sock}"
-MPV_OPTIONS="${MPV_OPTIONS:---no-audio --loop-file=inf --panscan=1.0 --hwdec=auto --input-ipc-server=$IPC_SOCKET}"
+MPV_OPTIONS="${MPV_OPTIONS:---no-audio --loop-file=inf --panscan=1.0 --profile=fast --hwdec=auto --hwdec-extra-frames=2 --input-ipc-server=$IPC_SOCKET}"
 
 # Never pause the live wallpaper when another surface covers it or enters
 # fullscreen. Keep this empty even if the caller exports MPVPAPER_FLAGS.
