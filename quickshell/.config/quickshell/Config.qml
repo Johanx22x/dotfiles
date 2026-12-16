@@ -9,7 +9,8 @@
 // TWO STORES, not one, and the split is not arbitrary. Everything that only
 // the shell cares about lives in the JSON at the bottom of this file. The
 // desktop opacity does not: kitty, Zen and Hyprland read it too, so it lives
-// in a file of its own that all four can reach. See the note on it below.
+// in a file of its own that all four can reach. Everything kept that way is
+// under config/, one file per topic, and passes through here by name.
 //
 // WHAT BELONGS HERE AND WHAT DOES NOT
 // Theme.qml is the design system: every constant in it is a decision with a
@@ -48,20 +49,19 @@ pragma Singleton
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import qs.config
 
 Singleton {
     id: root
 
     // The initial values, as readonly constants.
     //
-    // FIVE OF THEM ARE READ and the rest are not, which is a change: this
+    // ONE OF THEM IS READ and the rest are not, which is a change: this
     // block existed so that "restore defaults" had something to restore FROM,
     // and that control is gone -- see the commit that removed it and the note
-    // at the top of AboutPage.qml. What still reads this is the four values
-    // whose live property is initialised from it (the opacity, the type size
-    // and family, the border) and `barWidgets`, which is the seed a bar that
-    // has never been touched follows and is the one entry here that is a
-    // decision rather than a starting point.
+    // at the top of AboutPage.qml. What still reads this is `barWidgets`,
+    // which is the seed a bar that has never been touched follows and is the
+    // one entry here that is a decision rather than a starting point.
     //
     // The rest are now the same numbers the JsonAdapter below declares,
     // written twice. They are left where they are on purpose rather than
@@ -71,10 +71,6 @@ Singleton {
     // this block. Moving them is a separate edit to this file and this is not
     // the commit to make it in.
     readonly property var defaults: ({
-        opacity: 0.85,
-        fontSize: 11,
-        fontFamily: "JetBrainsMono Nerd Font",
-        borderSize: 2,
         use24Hour: true,
         showDate: true,
         // THREE, ONE PER URGENCY, and the middle one keeps the bare name it
@@ -215,947 +211,119 @@ Singleton {
         })
     })
 
-    // Where the cross-application state files live. Not statePath(): that
-    // hashes the entry point into the directory name, and a script run from a
-    // terminal has no way to compute the same hash. See the long note at the
-    // bottom of this file.
-    readonly property string stateDir: Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`
+    readonly property string stateDir: Paths.stateDir
 
-    // Same idea for the caches wallpaper-switch writes. Kept beside stateDir
-    // rather than spelled out where it is used, for the same reason: a script
-    // and this shell have to agree on the path or neither finds the other's
-    // files.
-    readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || `${Quickshell.env("HOME")}/.cache`
+    // ---------------- Settings that have a store of their own ----------------
+    //
+    // A script owns each of these, because something other than the shell reads
+    // them too, and each has a file under config/ with the reasoning, the reader
+    // and the push. What is here is the way in: the rest of the shell asks Config
+    // for a setting and does not have to know where it is kept.
+    //
+    // READ-ONLY, so writing one is a call to its function and never an
+    // assignment here that would break the binding and reach no script.
 
-    // ---------------- Is this a laptop ----------------
-    //
-    // ONE ANSWER, GIVEN ONCE PER MACHINE, and the only thing in this file that
-    // is about hardware rather than taste. These dotfiles are shared between a
-    // desktop and a laptop, and the two things that differ most are a battery
-    // and a backlight -- so install.sh asks, `laptop-modules` writes the
-    // answer, and the two widgets read it here.
-    //
-    // OFF WHEN THE FILE IS ABSENT, which is every machine that has never been
-    // asked. A bar that grows a battery indicator on a desktop is worse than
-    // one that never had it: the number would be wrong and there would be
-    // nothing to check it against.
-    //
-    // It is not the only gate. Both widgets ALSO hide themselves when the
-    // hardware is not reported -- see their headers. This flag is the
-    // intention; that is the check that the intention is possible.
-    // TWO KEYS, because they are two widgets in two places and somebody may
-    // want one without the other. install.sh sets both together -- at that
-    // moment it is asking one question -- and the settings window then treats
-    // them apart, which is what the rows in it are for.
-    property bool laptopBattery: false
-    property bool laptopBrightness: false
+    // A laptop's battery and backlight: config/LaptopStore.qml
+    readonly property bool laptopBattery: LaptopStore.laptopBattery
+    readonly property bool laptopBrightness: LaptopStore.laptopBrightness
 
     function setLaptopModule(key: string, on: bool): void {
-        if (key === "battery")
-            root.laptopBattery = on;
-        else
-            root.laptopBrightness = on;
-
-        Quickshell.execDetached(["laptop-modules", key, on ? "on" : "off"]);
+        LaptopStore.setLaptopModule(key, on);
     }
 
-    FileView {
-        id: laptopFile
+    // Opacity and font: config/LookStore.qml
+    readonly property real opacity: LookStore.opacity
+    readonly property int fontSize: LookStore.fontSize
+    readonly property string fontFamily: LookStore.fontFamily
 
-        path: `${root.stateDir}/laptop-modules`
-        watchChanges: true
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: root.adoptLaptopModules()
-        onLoadFailed: {
-            root.laptopBattery = false;
-            root.laptopBrightness = false;
-        }
-    }
-
-    // Tab-separated, one key per line, the same shape desktop-tweaks uses.
-    function adoptLaptopModules(): void {
-        const parsed = ({});
-
-        for (const line of (laptopFile.text() || "").split("\n")) {
-            const at = line.indexOf("\t");
-            if (at < 0)
-                continue;
-            parsed[line.slice(0, at)] = line.slice(at + 1).trim();
-        }
-
-        root.laptopBattery = parsed["battery"] === "1";
-        root.laptopBrightness = parsed["brightness"] === "1";
-    }
-
-    // ---------------- Appearance ----------------
-
-    // The transparency of the whole desktop, not just of this shell: the bar
-    // and everything sharing its glass, kitty, Zen's sidebar, and the windows
-    // whose alpha Hyprland provides.
-    //
-    // IT IS NOT STORED IN THE JSON BELOW, and it is the only option here that
-    // is not. Four programs need to read this value and only one of them is
-    // the shell, so the store is a file all four can reach --
-    // ~/.local/state/desktop-opacity, one number, no hash in the path (see
-    // the note further down about statePath) and no JSON to parse from Lua.
-    //
-    // The `desktop-opacity` script is the only writer. This property is a
-    // read of what it wrote, so a value set from a terminal moves the bar as
-    // surely as the settings window does.
-    //
-    // Read by Theme.glass(). A fraction here, a percentage in the settings
-    // window: 85 is a number a person can hold, 0.85 is one they translate.
-    property real opacity: root.defaults.opacity
-
-    // Set it. Everything that follows from it -- the shell's own surfaces
-    // included -- comes back through the file.
-    //
-    // THE ASSIGNMENT IS IMMEDIATE AND THE PUSH IS DEBOUNCED, which is the
-    // whole reason this is not simply bound to the file. The stepper repeats
-    // while held, sixteen steps a second: pushing on each one would spawn
-    // sixteen processes a second, each signalling every kitty on the machine.
-    // The shell reacts to the property now, and the rest of the desktop
-    // catches up once the value settles.
     function setOpacity(value: real): void {
-        root.opacity = Math.round(value * 100) / 100;
-        pushTimer.restart();
+        LookStore.setOpacity(value);
     }
-
-    Timer {
-        id: pushTimer
-
-        interval: 150
-        onTriggered: Quickshell.execDetached(["desktop-opacity", root.opacity.toFixed(2)])
-    }
-
-    FileView {
-        id: opacityFile
-
-        path: `${root.stateDir}/desktop-opacity`
-        watchChanges: true
-        // Absent until the script has run once, which is not an error: the
-        // property already holds the same default the script does.
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: root.adoptFile()
-    }
-
-    // Take the value from the file, unless one of our own is still on its way
-    // out -- otherwise the write we are about to make would be overwritten by
-    // the file we are about to write, and a held-down stepper would fight
-    // itself.
-    function adoptFile(): void {
-        if (pushTimer.running)
-            return;
-
-        const parsed = parseFloat(opacityFile.text());
-        if (!isNaN(parsed) && parsed > 0 && parsed <= 1)
-            root.opacity = parsed;
-    }
-
-    // ---------------- Type ----------------
-    //
-    // Size and family, in the same shape as the opacity above and for the
-    // same reason: the terminal has to agree with the shell about them, so
-    // the store is a file both can reach and the `desktop-font` script is the
-    // only writer. Theme.qml's own note is the origin of this -- "kitty
-    // measures in points... change it here only if kitty changes" -- and this
-    // is that instruction made mechanical rather than remembered.
-    //
-    // THE FAMILY IS NOT FREE, and the settings window offers only the list
-    // the script accepts. Every icon in this shell is a Nerd Font codepoint
-    // drawn as text in Theme.fontFamily; a family without the glyph set turns
-    // the whole desktop into tofu. The list is the JetBrainsMono Nerd Font
-    // variants, which still leaves the choice that matters: monospaced or
-    // proportional, ligatures or not.
-    property int fontSize: root.defaults.fontSize
-    property string fontFamily: root.defaults.fontFamily
-
     function setFont(size: int, family: string): void {
-        root.fontSize = size;
-        root.fontFamily = family;
-        fontPushTimer.restart();
+        LookStore.setFont(size, family);
     }
 
-    Timer {
-        id: fontPushTimer
+    // The colour scheme: config/SchemeStore.qml
+    readonly property string scheme: SchemeStore.scheme
+    readonly property string schemeApplying: SchemeStore.schemeApplying
 
-        interval: 150
-        onTriggered: Quickshell.execDetached(["desktop-font", String(root.fontSize), root.fontFamily])
-    }
-
-    FileView {
-        id: fontFile
-
-        path: `${root.stateDir}/desktop-font`
-        watchChanges: true
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: root.adoptFont()
-    }
-
-    // Two lines, size then family -- see the script. Anything malformed is
-    // ignored rather than half-applied: a font size of NaN is a shell with no
-    // text in it, and there would be no way left to open the window that
-    // fixes it.
-    function adoptFont(): void {
-        if (fontPushTimer.running)
-            return;
-
-        const lines = (fontFile.text() || "").split("\n");
-        const size = parseInt(lines[0]);
-        const family = (lines[1] || "").trim();
-
-        if (!isNaN(size) && size >= 8 && size <= 16)
-            root.fontSize = size;
-        if (family !== "")
-            root.fontFamily = family;
-    }
-
-    // ---------------- The colour scheme ------------------------------------
-    //
-    // ONE SETTING, ONE STORE, AND IT IS NOT KEPT HERE. The rule is the one
-    // WallpaperPage.qml's header states: a value that already has an owner
-    // outside the shell must not get a copy in this file, or the two disagree
-    // the first time it is changed from somewhere else. `desktop-scheme` is
-    // that owner -- it writes ~/.local/state/desktop-scheme and it is what a
-    // keybind, a terminal and a theme all go through -- so `scheme` below is a
-    // READ of its file and `setScheme` is a PUSH into its script. Nothing here
-    // is declared on the JsonAdapter.
-    //
-    // WHAT IT IS. The scheme is the BASE: surfaces, text, the sixteen ANSI
-    // slots every terminal in the session inherits. The ACCENTS are the
-    // wallpaper's and are not a setting -- there were briefly two more sources
-    // and a colour field beside them, and the note above `accent_args` in
-    // bin/desktop-scheme is where their removal is argued.
-    //
-    // The default repeated here is the script's own (`DEFAULT_SCHEME` in
-    // bin/desktop-scheme). A fresh machine has no state file at all, and both
-    // sides have to answer the same thing about it.
-    readonly property string schemeDefault: "tokyo-night"
-
-    // A READING AND NOT A PREDICTION. It follows the state file, which
-    // `desktop-scheme set` writes once it has accepted the name -- so it does
-    // not move for a name the script refused, which is the case where being
-    // right matters. Same rule, and the same wording, as `currentPath` in
-    // WallpaperPage.qml: moving it on the click would be quicker and would be
-    // a lie exactly when the truth is worth having.
-    property string scheme: root.schemeDefault
-
-    // WHICH SCHEME IS BEING APPLIED RIGHT NOW, or "" when none is. Applying one
-    // ends in `wallpaper-switch reapply` -- a full matugen render over fourteen
-    // files, plus the applications that have to be signalled afterwards -- so
-    // there is a second or more between the click and the desktop changing, and
-    // the settings window has to be able to say so on the row that was clicked.
-    //
-    // BOUND TO THE PROCESS AND NEVER TO A TIMER. What ends the wait is the
-    // script exiting, whatever it took: the render may get slower or faster,
-    // and a duration guessed here would either free the rows early or hold them
-    // after the work was done. A crash or a `die` ends it too, which is what
-    // keeps the picker from staying stuck on a scheme that failed.
-    readonly property string schemeApplying: schemeApply.running
-        ? root.schemeRequested : ""
-
-    // What was asked for. Only meaningful while `schemeApply` is running, which
-    // is why `schemeApplying` above is what the rest of the shell reads.
-    property string schemeRequested: ""
-
-    // NO "IT IS ALREADY THAT ONE" GUARD, deliberately. `desktop-scheme set`
-    // writes two keys -- what renders and what the PERSON chose -- and the
-    // second one is the answer a theme's `unpin` comes back to, so picking the
-    // scheme already in effect is a real thing to record. The script is what
-    // decides whether anything needs re-rendering, and it already declines when
-    // nothing moved.
-    //
-    // THE ONE GUARD THERE IS refuses a second apply while the first is still
-    // running. Two of these overlapping are two matugen renders writing the
-    // same fourteen files, and the one that finishes last wins -- which need
-    // not be the one the person asked for second. The settings window stops
-    // the click before it gets here; this is the backstop for every other
-    // caller, and the reason it can exist at all is that the push is a Process
-    // rather than an `execDetached`. WallpaperPage.qml makes the same trade for
-    // the same reason at its `picker`.
     function setScheme(name: string): void {
-        if (name === "" || schemeApply.running)
-            return;
-
-        root.schemeRequested = name;
-        schemeApply.command = ["desktop-scheme", "set", name];
-        schemeApply.running = true;
+        SchemeStore.setScheme(name);
     }
-
-    // ---------------- And the two a THEME goes through ----------------
-    //
-    // A THEME CAN NAME A SCHEME AND THE WHOLE DESKTOP THEN WEARS IT, which is
-    // what `"palette": { "source": "pinned", "scheme": "gruvbox-dark" }` in a
-    // manifest means. Theme.qml is what reads that declaration and what decides
-    // when a theme has been entered or left; these two are the push, and they
-    // are here rather than there for the reason the section above gives -- this
-    // file is the shell's one seam into `desktop-scheme`, so there is one place
-    // that spawns it and one place to look when it did not run.
-    //
-    // WHY THEY ARE NOT `setScheme` WITH A FLAG. The three commands mean
-    // different things to the store the script keeps: `set` writes what renders
-    // AND what the person chose, `pin` writes only the first, `unpin` copies the
-    // second back over the first. A person picking Gruvbox and a theme bringing
-    // Gruvbox with it are not the same event, and the difference between them is
-    // the whole of what makes leaving a theme give the desktop back.
-    //
-    // THE SAME PROCESS AND THE SAME GUARD as `setScheme`, deliberately. Each of
-    // these ends in `wallpaper-switch reapply`, so two of them overlapping are
-    // two matugen renders writing the same fourteen files and the one that
-    // finishes last wins. The cost of the guard is that a theme changed during a
-    // render that is already running does not pin at all -- the desktop then
-    // wears the scheme it had, until the theme is entered again or a scheme is
-    // picked. A queue behind this would be a second mechanism for a window of
-    // about a second, and nothing has asked for one.
     function pinScheme(name: string): void {
-        if (name === "" || schemeApply.running)
-            return;
-
-        root.schemeRequested = name;
-        schemeApply.command = ["desktop-scheme", "pin", name];
-        schemeApply.running = true;
+        SchemeStore.pinScheme(name);
     }
-
     function unpinScheme(): void {
-        if (schemeApply.running)
-            return;
-
-        // NOTHING IS NAMED AS APPLYING, and that is the honest answer rather
-        // than a missing one. What an unpin restores is `chosen`, which lives in
-        // the script's store; this file does not read that key and guessing at
-        // it would put a row of the scheme picker into its "applying" state on
-        // the strength of a prediction. The same rule as `currentPath` in
-        // WallpaperPage.qml: quicker, and a lie in exactly the case where the
-        // truth is worth having. `scheme` still follows the store, so the row
-        // that ends up marked as current is the one the script actually landed
-        // on.
-        root.schemeRequested = "";
-        schemeApply.command = ["desktop-scheme", "unpin"];
-        schemeApply.running = true;
+        SchemeStore.unpinScheme();
     }
 
-    // Deliberately no onExited handler. `scheme` above follows the state file,
-    // which the script has already written by the time it returns, and the
-    // failure case is a file that never changed rather than one to read again.
-    Process {
-        id: schemeApply
-    }
+    // What the compositor is told: config/TweakStore.qml
+    readonly property int gapsIn: TweakStore.gapsIn
+    readonly property int gapsOut: TweakStore.gapsOut
+    readonly property int rounding: TweakStore.rounding
+    readonly property int borderSize: TweakStore.borderSize
+    readonly property int sensitivity: TweakStore.sensitivity
+    readonly property string accel: TweakStore.accel
+    readonly property bool naturalScroll: TweakStore.naturalScroll
+    readonly property int repeatRate: TweakStore.repeatRate
+    readonly property int repeatDelay: TweakStore.repeatDelay
+    readonly property int cursorSize: TweakStore.cursorSize
+    readonly property bool cursorAuto: TweakStore.cursorAuto
+    readonly property bool pushToTalk: TweakStore.pushToTalk
+    readonly property string pushToTalkKey: TweakStore.pushToTalkKey
+    readonly property var keyboardLayouts: TweakStore.keyboardLayouts
+    readonly property int keyboardLayoutIndex: TweakStore.keyboardLayoutIndex
+    readonly property string keyboardLayout: TweakStore.keyboardLayout
+    readonly property int keyboardLayoutMax: TweakStore.keyboardLayoutMax
+    readonly property var layoutNames: TweakStore.layoutNames
 
-    FileView {
-        id: schemeFile
-
-        path: `${root.stateDir}/desktop-scheme`
-        watchChanges: true
-        // Absent until the script has run once, which is not an error: the
-        // properties already hold the same defaults the script does.
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: root.adoptScheme()
-    }
-
-    // The same tab-separated store `adoptTweaks` reads, and parsed the same
-    // way. A value is NOT validated against the list of schemes on disk: this
-    // file is what the script wrote, the script already refused a name it had
-    // no file for, and a shell that second-guessed it would be a settings
-    // window disagreeing with the terminal about what is on screen.
-    //
-    // NOTHING IS HELD BACK WHILE A PUSH IS IN FLIGHT ANY MORE. There used to be
-    // an early return here for exactly that, and it was there to defend an
-    // optimistic value: `setScheme` wrote `scheme` on the click and this would
-    // otherwise have overwritten it with the store the script had not reached
-    // yet. There is no such value now -- the click starts a process and nothing
-    // else -- so the newest thing on disk is always the better answer, and a
-    // reader that declined to take it would be the settings window arguing with
-    // the file it is showing.
-    function adoptScheme(): void {
-        const parsed = ({});
-
-        for (const line of (schemeFile.text() || "").split("\n")) {
-            const at = line.indexOf("\t");
-            if (at < 0)
-                continue;
-
-            parsed[line.slice(0, at)] = line.slice(at + 1).trim();
-        }
-
-        root.scheme = parsed["scheme"] || root.schemeDefault;
-    }
-
-    // ---------------- What the compositor is told ----------------
-    //
-    // NOT Theme CONSTANTS, and this is the clearest case on the page for why
-    // some appearance settings cannot be: none of these is drawn by the
-    // shell. The compositor puts the border, the gaps and the rounded corners
-    // on every window on the machine, including all the ones this shell knows
-    // nothing about, and it owns the pointer and the mouse. The shell only
-    // reads them so the settings window has something to show.
-    //
-    // ONE FILE AND ONE SCRIPT FOR ALL OF THEM, AND FOR EVERY COMPOSITOR. That
-    // is two changes from how the border alone used to work. It had its own
-    // state file, its own script and its own reader function in hyprland.lua --
-    // three new pieces for every value, and the moment gaps, rounding,
-    // sensitivity and the cursor followed, that was thirty. And a second
-    // compositor would have doubled whatever was left. `desktop-tweak` owns the
-    // lot: one tab-separated file here, and one generated override file per
-    // flavor (tweaks.lua for Hyprland, tweaks.kdl for niri) written from it.
-    //
-    // WHICH IS WHY NOTHING IN THIS SECTION BRANCHES ON THE COMPOSITOR. The
-    // values mean the same thing on both -- the script is where the spelling
-    // differs -- and the page that shows them asks `Compositor.can("inputConfig")`
-    // rather than which one is running.
-    //
-    // Parsed rather than aliased, because the file is a small table and QML
-    // has no reader for one. The defaults repeated below are the script's own
-    // -- the two have to agree, and the script is the copy that gets to
-    // refuse a value.
-    property var tweaks: ({})
-
-    readonly property int gapsIn: root.tweakInt("gaps-in", 5)
-    readonly property int gapsOut: root.tweakInt("gaps-out", 20)
-    readonly property int rounding: root.tweakInt("rounding", 10)
-    readonly property int borderSize: root.tweakInt("border", root.defaults.borderSize)
-    // In HUNDREDTHS of Hyprland's -1.0..1.0, the same units the script keeps
-    // them in: bash has no floating point, and a settings window that had to
-    // agree with it about rounding would be one more place to disagree.
-    readonly property int sensitivity: root.tweakInt("sensitivity", 0)
-    readonly property string accel: root.tweaks["accel"] ?? "adaptive"
-    readonly property bool naturalScroll: (root.tweaks["natural-scroll"] ?? "0") === "1"
-    readonly property int repeatRate: root.tweakInt("repeat-rate", 25)
-    readonly property int repeatDelay: root.tweakInt("repeat-delay", 600)
-    // Empty means "whatever the system already has". There is no sensible
-    // default to invent: the theme in use came from the distribution.
-    readonly property string cursorTheme: root.tweaks["cursor-theme"] ?? ""
-    readonly property int cursorSize: root.tweakInt("cursor-size", 24)
-    // ON when nothing says otherwise, which is the opposite default to
-    // naturalScroll above and deliberate: the machine this repository
-    // describes installs a pack of themes built from the same Material 3
-    // roles the shell paints with, and leaving them unused until somebody
-    // finds the switch is a worse first impression than the pointer simply
-    // matching. The fallback has to agree with desktop-tweak's own default
-    // for the key, or the switch shows one thing and the script does another.
-    readonly property bool cursorAuto: (root.tweaks["cursor-auto"] ?? "1") === "1"
-
-    // ---------------- Push to talk ----------------
-    //
-    // IN THE TWEAK STORE AND NOT IN config.json, although the switch that
-    // flips it is a settings row like any other. The value is not the shell's
-    // to keep: what it means is a pair of KEYBINDS in the compositor, written
-    // by desktop-tweak into the generated override file, and the shell is only
-    // the thing those binds call. A copy here would be a second answer to
-    // "is push-to-talk on" that nothing keeps in step with the binds.
-    //
-    // OFF unless the store says otherwise, and the fallback has to agree with
-    // desktop-tweak's own default for the key -- see cursorAuto above for why
-    // that agreement is load-bearing. Off is also the only safe default: on
-    // means the microphone is closed, and a machine that came up muted without
-    // anyone asking is a machine whose microphone looks broken.
-    readonly property bool pushToTalk: (root.tweaks["ptt"] ?? "0") === "1"
-
-    // The keysym the binds are written on: "backslash", "F13", or "code:NN"
-    // for a key xkb has no name for. Shown verbatim in the settings window
-    // rather than prettied up, because it is literally what goes into the
-    // bind -- a row that said "\" while the file said something else would be
-    // the harder of the two to debug.
-    readonly property string pushToTalkKey: root.tweaks["ptt-key"] ?? "backslash"
-
-    // ---------------- Keyboard layouts ----------------
-    //
-    // THE LIST IS THE STATE AND THE FIRST ENTRY IS THE ACTIVE LAYOUT. There is
-    // no index kept here: on Hyprland switching rotates the cycle, so
-    // "us,latam" becomes "latam,us" and back. The argument for that shape is in
-    // desktop-tweak's header -- the short version is that Hyprland's own
-    // active-layout index is session-only and is reset by anything that
-    // re-applies the input block, including changing the mouse speed on the
-    // same settings page. On niri the compositor keeps the index and the list
-    // stays put, which is what keyboardLayoutIndex below is about.
-    //
-    // Either way this is the whole truth about WHICH LAYOUTS EXIST, and both
-    // the bar's indicator and the settings page read it from here.
-    readonly property var keyboardLayouts: (root.tweaks["layouts"] ?? "us")
-        .split(",").map(code => code.trim()).filter(code => code !== "")
-
-    // WHICH OF THEM IS ACTIVE, and the answer comes from two different places
-    // because the two compositors keep it in two different ones.
-    //
-    // Hyprland's own index is session-only and is thrown away by anything that
-    // re-applies the input block -- including changing the mouse speed on the
-    // same settings page -- so nothing outside the compositor can trust it. The
-    // list is rotated instead and the FIRST entry is the active one, which is
-    // the whole argument in desktop-tweak's header.
-    //
-    // niri publishes the index and keeps it: `niri msg -j keyboard-layouts`
-    // answers with the names and which one is current, and the shell watches
-    // that live. So there the list stays in the order it was written and the
-    // index says where in it we are -- no rotation, and the pill cannot drift
-    // from what the keyboard is doing because it is reading the keyboard.
-    readonly property int keyboardLayoutIndex: {
-        if (!Compositor.can("keyboardLayout"))
-            return 0;
-        const i = Compositor.keyboardLayouts.currentIndex ?? 0;
-        // Guarded: the compositor's list and this one come from different
-        // places and a config edit can leave them disagreeing for an instant.
-        return i < root.keyboardLayouts.length ? i : 0;
-    }
-
-    readonly property string keyboardLayout:
-        root.keyboardLayouts[root.keyboardLayoutIndex] ?? "us"
-
-    // Four, and it is xkb's limit rather than a choice: a keymap has four
-    // groups and a fifth layout is parsed, accepted and then never reached.
-    // The script refuses it; this is the copy the settings window uses to stop
-    // offering what would be refused.
-    readonly property int keyboardLayoutMax: 4
-
-    // Change WHICH layouts exist, keeping the order given -- the first one
-    // becomes the active one. Debounced through setTweak like every other
-    // value on that page.
     function setKeyboardLayouts(codes: var): void {
-        root.setTweak("layouts", codes.join(","));
+        TweakStore.setKeyboardLayouts(codes);
     }
-
-    // Change which of them is active, and step the cycle. Both go through the
-    // script rather than rotating the array here, and that is deliberate:
-    // SUPER + K runs the same command, and one implementation of "rotate" is
-    // what keeps the keybind and the window from disagreeing about the order.
-    // The new value comes back through the file watcher below.
     function useKeyboardLayout(code: string): void {
-        Quickshell.execDetached(["desktop-tweak", "layout", code]);
+        TweakStore.useKeyboardLayout(code);
     }
-
-    // STEPPING IT GOES TO WHOEVER OWNS THE ANSWER. Where the compositor keeps a
-    // readable index, ask the compositor to move it -- rotating the stored list
-    // there would fight the index and the two would disagree. Where it does
-    // not, the script rotates the list, which is the only place the answer can
-    // live. SUPER + K runs the same code path either way, so the keybind and
-    // the settings window cannot drift apart.
     function cycleKeyboardLayout(): void {
-        if (Compositor.can("keyboardLayout"))
-            Compositor.switchKeyboardLayout();
-        else
-            Quickshell.execDetached(["desktop-tweak", "layout", "next"]);
+        TweakStore.cycleKeyboardLayout();
     }
-
-    // ---------------- What the layout codes mean ----------------
-    //
-    // `latam` is what the compositor takes and "Spanish (Latin American)" is
-    // what a person is looking for, so the settings list needs both. Ninety-
-    // nine of them, read out of xkb's own rules file by the script.
-    //
-    // LOADED ON DEMAND AND ONCE. Nothing at startup needs it -- the bar shows
-    // the code -- so the process runs the first time something asks: opening
-    // the Input page, or hovering the pill for its tooltip. Both call
-    // ensureLayoutNames(); whichever gets there first pays for it.
-    property var layoutNames: ({})
-
     function ensureLayoutNames(): void {
-        if (!layoutNamesProcess.running && Object.keys(root.layoutNames).length === 0)
-            layoutNamesProcess.running = true;
+        TweakStore.ensureLayoutNames();
     }
-
-    // The English name for a code, or the code itself. Falling back to the
-    // code is not a placeholder: before the table has loaded, and on a system
-    // whose rules file is missing, the code is a true answer and "Unknown" is
-    // not.
     function layoutName(code: string): string {
-        return root.layoutNames[code] ?? code;
+        return TweakStore.layoutName(code);
     }
-
-    Process {
-        id: layoutNamesProcess
-
-        command: ["desktop-tweak", "layouts"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parsed = ({});
-
-                for (const line of (text || "").split("\n")) {
-                    const at = line.indexOf("\t");
-                    if (at < 0)
-                        continue;
-                    parsed[line.slice(0, at)] = line.slice(at + 1).trim();
-                }
-
-                root.layoutNames = parsed;
-            }
-        }
-    }
-
-    function tweakInt(key: string, fallback: int): int {
-        const parsed = parseInt(root.tweaks[key]);
-        return isNaN(parsed) ? fallback : parsed;
-    }
-
-    // The map moves at once and the script is called when the value settles,
-    // for the reason setOpacity gives: a stepper repeats sixteen times a
-    // second while held, and each one would otherwise be a process and a
-    // round trip to the compositor.
-    //
-    // KEYED, so two different rows changed inside the same 150ms each get
-    // their own call rather than one of them being lost.
-    property var pendingTweaks: ({})
-
     function setTweak(key: string, value: var): void {
-        const next = Object.assign({}, root.tweaks);
-        next[key] = String(value);
-        root.tweaks = next;
-
-        const pending = Object.assign({}, root.pendingTweaks);
-        pending[key] = String(value);
-        root.pendingTweaks = pending;
-
-        tweakPushTimer.restart();
+        TweakStore.setTweak(key, value);
     }
 
-    Timer {
-        id: tweakPushTimer
-
-        interval: 150
-        onTriggered: {
-            for (const key in root.pendingTweaks)
-                Quickshell.execDetached(["desktop-tweak", "set", key, root.pendingTweaks[key]]);
-
-            root.pendingTweaks = ({});
-        }
-    }
-
-    FileView {
-        id: tweaksFile
-
-        path: `${root.stateDir}/desktop-tweaks`
-        watchChanges: true
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: root.adoptTweaks()
-    }
-
-    // WHAT IS PENDING WINS, KEY BY KEY -- it does not skip the whole file.
-    // This used to return early while the push timer was running, which was
-    // right when the settings window was the only writer: the file could only
-    // be a moment behind our own values. It stopped being right when the
-    // layout arrived, because `desktop-tweak layout next` writes the file
-    // WITHOUT going through the timer, and a rotation landing inside the
-    // 150ms after some other row was touched was thrown away -- the bar kept
-    // showing the old layout until something else happened to change.
-    //
-    // Overlaying the pending keys keeps the original guarantee (a stepper
-    // being held does not fight the file it is writing) without discarding
-    // everything else the file has to say.
-    function adoptTweaks(): void {
-        const parsed = ({});
-
-        for (const line of (tweaksFile.text() || "").split("\n")) {
-            if (line.trim() === "")
-                continue;
-
-            // One tab, and split on the FIRST one only: a cursor theme name
-            // is free text and nothing stops it containing another.
-            const at = line.indexOf("\t");
-            if (at < 0)
-                continue;
-
-            parsed[line.slice(0, at)] = line.slice(at + 1);
-        }
-
-        for (const key in root.pendingTweaks)
-            parsed[key] = root.pendingTweaks[key];
-
-        root.tweaks = parsed;
-    }
-
-    // ---------------- The wallpaper collection ----------------
-    //
-    // ONE READER FOR TWO VIEWS. The carousel lists this folder and the
-    // settings page counts it, and back when the second view was a grid of its
-    // own they each carried their own `~/Pictures/wallpapers`. Pointing the
-    // collection somewhere else moved one of them and not the other, which is
-    // the worst outcome available: not a setting that fails, a setting that
-    // half works.
-    //
-    // NOT $WALLPAPER_DIR, which `wallpaper-switch` also honours. That
-    // variable is a per-invocation override -- run the script once against
-    // some other folder -- and a process inherits its environment at launch,
-    // so a shell started before it was set would show a folder nothing else
-    // on the desktop agrees with.
-    readonly property string wallpaperDirDefault: `${Quickshell.env("HOME")}/Pictures/wallpapers`
-
-    property string wallpaperDir: root.wallpaperDirDefault
-
-    FileView {
-        id: wallpaperDirFile
-
-        path: `${root.stateDir}/wallpaper-dir`
-        watchChanges: true
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: {
-            const value = (text() || "").trim();
-            root.wallpaperDir = value !== "" ? value : root.wallpaperDirDefault;
-        }
-    }
-
-    // WHICH ONE IS UP. wallpaper-switch writes this file and every view that
-    // marks the current wallpaper reads it, through here, so there is one
-    // spelling of the path on this side. It was four, and one of them followed
-    // $XDG_CACHE_HOME while the other three and the script did not.
-    readonly property string wallpaperCurrentPath: `${root.cacheDir}/wallpaper-current`
-
-    // ---------------- What a wallpaper can be ----------------
-    //
-    // Here for the same reason wallpaperDir is: the two views each had their
-    // own copy of five extensions, so adding videos would have been two lists
-    // to keep in step and one of them eventually not being.
-    //
-    // The stills include gif on purpose. awww animates a GIF by itself, so it
-    // is a moving wallpaper that still goes down the image path and keeps the
-    // transitions; only real video needs the other backend.
-    //
-    // The remaining copy of this list is in wallpaper-switch, which cannot ask
-    // a running shell what it accepts. Change one, change the other.
-    readonly property var wallpaperStillExtensions: ["jpg", "jpeg", "png", "webp", "bmp", "gif"]
-    readonly property var wallpaperVideoExtensions: ["mp4", "webm", "mkv"]
-
-    // Ready to hand to a FolderListModel.
-    readonly property var wallpaperNameFilters: [...root.wallpaperStillExtensions, ...root.wallpaperVideoExtensions].map(e => `*.${e}`)
+    // The wallpaper collection: config/WallpaperStore.qml
+    readonly property string wallpaperDir: WallpaperStore.wallpaperDir
+    readonly property string wallpaperCurrentPath: WallpaperStore.wallpaperCurrentPath
+    readonly property var wallpaperNameFilters: WallpaperStore.wallpaperNameFilters
+    readonly property int wallpaperPreviewFps: WallpaperStore.wallpaperPreviewFps
+    readonly property int wallpaperThumbsRevision: WallpaperStore.wallpaperThumbsRevision
+    readonly property int wallpaperInterval: WallpaperStore.wallpaperInterval
 
     function isWallpaperVideo(path: string): bool {
-        const dot = path.lastIndexOf(".");
-        if (dot < 0)
-            return false;
-
-        return root.wallpaperVideoExtensions.includes(path.slice(dot + 1).toLowerCase());
+        return WallpaperStore.isWallpaperVideo(path);
     }
-
-    // What to point an Image at for a given wallpaper, which is NEVER the
-    // wallpaper itself.
-    //
-    // A VIDEO HAS NOTHING AN IMAGE CAN DECODE, so wallpaper-switch extracts a
-    // frame per video and this reproduces the name it files it under: the
-    // source path with its slashes flattened, which is what keeps two
-    // `loop.mp4` in different subfolders apart.
-    //
-    // A STILL IS SKIPPED FOR A DIFFERENT REASON, and it is the one that costs.
-    // The collection is 4K and about half of it is PNG, which has no scaled
-    // decoding: asked for a card-sized thumbnail of one, Qt decodes all 8.3
-    // million pixels and throws most of them away -- measured at 170 to 220 ms
-    // and some 35 MB, every time a card slides into the carousel's fan. The
-    // script keeps a 960 px JPEG of each one, which is about 5 ms.
-    //
-    // THE FILE MAY NOT BE THERE YET, on a collection the script has not been
-    // over. The caller is expected to fall back to the wallpaper itself when
-    // the Image reports an error -- see the carousel -- because a missing
-    // thumbnail should be slow, not blank.
-    function wallpaperThumb(path: string): string {
-        const flat = path.replace(/^\//, "").replace(/\//g, "_");
-
-        if (root.isWallpaperVideo(path))
-            return `${root.cacheDir}/wallpaper-frames/${flat}.png`;
-
-        return `${root.cacheDir}/wallpaper-thumbs/${flat}.jpg`;
-    }
-
-    // The wallpaper itself as a URL, for that fallback. Encoded segment by
-    // segment for the reason the two below are.
     function wallpaperFullUrl(path: string): string {
-        return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+        return WallpaperStore.wallpaperFullUrl(path);
     }
-
-    // The same thing as a URL, which is what an Image actually wants.
-    //
-    // Encoded segment by segment rather than pasted behind `file://`. These
-    // names come off the internet -- "sunset (4k) #2.mp4" is an ordinary thing
-    // to download -- and a raw `#` in a URL starts a fragment, so the Image
-    // would look for a file whose name stops at the hash. Splitting on the
-    // separator first is what keeps the slashes as slashes.
     function wallpaperThumbUrl(path: string): string {
-        return `file://${root.wallpaperThumb(path).split("/").map(encodeURIComponent).join("/")}`;
+        return WallpaperStore.wallpaperThumbUrl(path);
     }
-
-    // ---------------- The preview frames of a video ----------------
-    //
-    // WHAT THE CAROUSEL ACTUALLY SHOWS ON EVERY CARD THAT IS ON SCREEN: a run
-    // of numbered JPEGs that it flips through on a timer, 001.jpg upwards,
-    // built by wallpaper-switch beside the still frames.
-    //
-    // NOT A VIDEO, AND NOT BECAUSE OF THE DECODING. This cache used to hold a
-    // 960x540 clip per wallpaper and the carousel played it with a QtMultimedia
-    // MediaPlayer. Measured on this machine -- an RTX 5070, where
-    // qt6-multimedia-ffmpeg decodes through NVDEC -- a player costs the same
-    // whatever you feed it: 9.8% of a core for a 960x540 24 fps clip and 9.9%
-    // for a 480x270 15 fps one. The bill is a CUDA context, not pixels, and
-    // BUILDING or DESTROYING one costs 250 to 466 ms with a third of that on
-    // the GUI thread. Stepping through the fan did exactly that, once per step.
-    // Flipping an Image through JPEGs costs the same at rest and nothing at all
-    // to start or stop. The carousel's own header carries the full table.
-    //
-    // A DIRECTORY, so the frames of one wallpaper are one thing to sweep and
-    // one thing to publish atomically. Named the way the still frame is -- the
-    // source path with its slashes flattened -- which is what keeps two
-    // `loop.mp4` in different subfolders apart. This reproduces the name rather
-    // than asking the script, for the reason the thumb path already does: a
-    // running shell cannot ask a script where it filed something without
-    // spawning it.
-    //
-    // HOW MANY FRAMES IS NOT STATED HERE, deliberately. It depends on the
-    // video -- a clip shorter than WALLPAPER_PREVIEW_SECONDS yields fewer --
-    // and on knobs that live in the script and can be overridden per run. A
-    // constant in this file would be a second place for that number to be, and
-    // the two would disagree the first time anyone touched either. The carousel
-    // finds the end by asking for one frame past the last one that loaded; see
-    // its `frameCount` there.
-    //
-    // NOT DEFINED FOR A STILL. A caller with an image has nothing to animate,
-    // and an empty string is the answer that makes that obvious at the call
-    // site instead of handing back a path that will never exist.
-    function wallpaperPreview(path: string): string {
-        if (!root.isWallpaperVideo(path))
-            return "";
-
-        return `${root.cacheDir}/wallpaper-previews/${path.replace(/^\//, "").replace(/\//g, "_")}`;
-    }
-
-    // The same thing as a URL, encoded segment by segment. See the note on
-    // wallpaperThumbUrl: "(live)-persona3.mp4" is a real name in this
-    // collection and a raw "#" in one of them would cut the URL short.
     function wallpaperPreviewUrl(path: string): string {
-        const preview = root.wallpaperPreview(path);
-        if (preview === "")
-            return "";
-
-        return `file://${preview.split("/").map(encodeURIComponent).join("/")}`;
+        return WallpaperStore.wallpaperPreviewUrl(path);
     }
-
-    // HOW FAST THE CAROUSEL FLIPS THROUGH THEM, and the one number about this
-    // cache that this file does have to state. It has to match
-    // WALLPAPER_PREVIEW_FPS in wallpaper-switch, which is where the frames are
-    // built and where the reasoning for 15 lives -- change one, change the
-    // other. Unlike the frame count, a disagreement here is harmless: the loop
-    // plays fast or slow and nothing else goes wrong, which is the whole reason
-    // this one is allowed to be written down twice and the count is not.
-    readonly property int wallpaperPreviewFps: 15
-
-    // One frame inside that directory, given the directory's URL and a
-    // 1-based frame number.
-    //
-    // TAKES THE URL AND NOT THE WALLPAPER PATH, which is the whole point of the
-    // signature: this is called fifteen times a second while a card is playing,
-    // and re-deriving and re-encoding the directory every time would be that
-    // work fifteen times a second for an answer that never changes. The frame
-    // number is digits, so nothing here needs encoding and the two can simply
-    // be pasted together.
-    //
-    // Padded to three, which is `%03d` on the ffmpeg side. padStart leaves
-    // anything longer alone, so a sequence past 999 frames still lines up.
     function wallpaperPreviewFrameUrl(dirUrl: string, frame: int): string {
-        if (dirUrl === "")
-            return "";
-
-        return `${dirUrl}/${String(frame).padStart(3, "0")}.jpg`;
+        return WallpaperStore.wallpaperPreviewFrameUrl(dirUrl, frame);
     }
-
-    // Those files have to exist before anything asks for one, and the views
-    // cannot each run the extraction: they would race over the same output
-    // files the first time a folder is opened. So it runs once, here, and the
-    // views ask for it rather than doing it.
-    //
-    // Cheap to repeat -- the script skips any wallpaper whose cached files are
-    // already newer than it is -- which is what makes calling it on every
-    // change acceptable rather than something that needs to be smart.
-    property int wallpaperThumbsRevision: 0
-
-    Process {
-        id: wallpaperThumbsProcess
-
-        // Builds ALL THREE caches in one pass -- a thumbnail for every
-        // wallpaper, plus a still frame and a run of preview frames for every
-        // video -- because they are named after the same file and go stale
-        // together. See the mode's own note in the script.
-        command: ["wallpaper-switch", "thumbs"]
-
-        // The bump is what tells the views to look again. Until ffmpeg has
-        // finished, a video's thumbnail and its preview frames do not exist,
-        // and an Image pointed at a missing file does not retry on its own.
-        onExited: root.wallpaperThumbsRevision++
-    }
-
-    // ON THE CONTENTS CHANGING, not only on the folder moving. That was the
-    // first version and it left a video added to the collection showing an
-    // empty rectangle for the rest of the session: the shell had already run
-    // the extraction at startup, the file arrived afterwards, the Image asked
-    // for a frame that did not exist yet, and nothing ever asked again.
-    //
-    // Guarded because both views call it and they see the same new file at
-    // roughly the same moment. Re-entering a running extraction would restart
-    // it and lose the work it had already done.
     function refreshWallpaperThumbs(): void {
-        if (!wallpaperThumbsProcess.running)
-            wallpaperThumbsProcess.running = true;
+        WallpaperStore.refreshWallpaperThumbs();
     }
-
-    onWallpaperDirChanged: root.refreshWallpaperThumbs()
-
-    Component.onCompleted: root.refreshWallpaperThumbs()
-
-    // ---------------- How often the wallpaper rotates ----------------
-    //
-    // In MINUTES, and the file is written by `wallpaper-interval`, which owns
-    // the systemd drop-in that actually changes the timer. Same shape as
-    // everything else here: a flat file one script writes and this reads, so
-    // a value set from a terminal moves the row in the settings window.
-    //
-    // The default repeats the one in wallpaper-rotate.timer. Two copies of a
-    // number is a cost, and the alternative is worse -- parsing a systemd unit
-    // from QML to find out what the shell should draw before the script has
-    // ever run.
-    readonly property int wallpaperIntervalDefault: 30
-
-    property int wallpaperInterval: root.wallpaperIntervalDefault
-
     function setWallpaperInterval(minutes: int): void {
-        root.wallpaperInterval = minutes;
-        intervalPushTimer.restart();
-    }
-
-    Timer {
-        id: intervalPushTimer
-
-        // Longer than the 150ms the other steppers use: this one ends in a
-        // systemd daemon-reload, which is heavier than writing a number to a
-        // file, and nobody holds this stepper down looking for a specific
-        // value the way they do with the opacity.
-        interval: 300
-        onTriggered: Quickshell.execDetached(["wallpaper-interval", String(root.wallpaperInterval)])
-    }
-
-    FileView {
-        id: intervalFile
-
-        path: `${root.stateDir}/wallpaper-interval`
-        watchChanges: true
-        // Absent until the interval has been changed once, which is the normal
-        // state: the timer's own value is in force and the default above says
-        // so.
-        printErrors: false
-
-        onFileChanged: reload()
-        onLoaded: {
-            if (intervalPushTimer.running)
-                return;
-
-            const parsed = parseInt(intervalFile.text());
-            if (!isNaN(parsed) && parsed >= 5 && parsed <= 10080)
-                root.wallpaperInterval = parsed;
-        }
-        onLoadFailed: root.wallpaperInterval = root.wallpaperIntervalDefault
+        WallpaperStore.setWallpaperInterval(minutes);
     }
 
     // ---------------- Which theme draws the desktop ----------------
