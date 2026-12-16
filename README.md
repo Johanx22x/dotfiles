@@ -473,8 +473,8 @@ until that profile is declared there and made the default, the linked
 has to be true, and why, is at the top of `zen/.zen/rice/user.js`.
 
 A wallpaper can also be a video: `mp4` `webm` `mkv` play through mpvpaper with
-hardware decoding, pausing when covered or when anything goes fullscreen, while
-stills and animated GIFs go through awww.
+hardware decoding, and keep playing when covered, while stills and animated GIFs
+go through awww.
 
 You pick one by looking at it. **SUPER + SHIFT + W** opens a fullscreen carousel
 of the collection — five cards at a time, the middle one large and, if it is a
