@@ -743,21 +743,6 @@ PanelWindow {
 
             visible: root.powerOpen
 
-            readonly property var actions: [
-                {
-                    label: "Sign out",
-                    perform: () => PowerMenuState.logout()
-                },
-                {
-                    label: "Restart",
-                    perform: () => PowerMenuState.reboot()
-                },
-                {
-                    label: "Shut down",
-                    perform: () => PowerMenuState.poweroff()
-                }
-            ]
-
             // The 4 of MenuFlyoutItemMargin's horizontal inset and the 2 of
             // its vertical one, the same two numbers powermenu/PowerMenu.qml
             // reads out of the control's LayoutRoot.
@@ -782,7 +767,7 @@ PanelWindow {
                 spacing: powerFlyout.insetV * 2
 
                 Repeater {
-                    model: powerFlyout.actions
+                    model: PowerMenuState.actions
 
                     Rectangle {
                         id: powerEntry
@@ -808,7 +793,7 @@ PanelWindow {
                             anchors.rightMargin: Fluent.controlPaddingH
                             anchors.verticalCenter: parent.verticalCenter
 
-                            text: powerEntry.modelData.label
+                            text: powerEntry.modelData.id === "logout" ? "Sign out" : powerEntry.modelData.label
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
                             font.pointSize: Fluent.bodySize
@@ -826,7 +811,7 @@ PanelWindow {
                             // not be a half-dismissed menu.
                             onClicked: {
                                 LauncherState.close();
-                                powerEntry.modelData.perform();
+                                PowerMenuState.run(powerEntry.modelData.id);
                             }
                         }
                     }

@@ -43,6 +43,13 @@ Singleton {
 
     property bool isOpen: false
 
+    // The list is re-read here and not by the surface, so that no theme can
+    // forget to.
+    onIsOpenChanged: {
+        if (root.isOpen)
+            Keybinds.refresh();
+    }
+
     function close(): void {
         root.isOpen = false;
     }
