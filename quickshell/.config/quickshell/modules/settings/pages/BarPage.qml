@@ -15,7 +15,7 @@
 //
 // The island was a third until the bar could appear on more than one monitor.
 // "This is how you know what the desktop is doing" argues for having an island,
-// not for having one per screen, and SUPER + D opens the dashboard either way.
+// not for having one per screen, and the dashboard's shortcut works either way.
 //
 // ONE WIDGET LIST, AND A PICKER SAYING WHICH BAR IT IS DRAWN FOR. Every bar
 // carries its own complete set of widgets -- see Config's widget section for
@@ -44,25 +44,17 @@
 //
 // The other half of the old complaint still stands and is answered rather than
 // dismissed: the eight switches look identical whichever bar is selected, and
-// the other screen is behind this window. So the selected segment is the one
-// thing on the card carrying the accent, it names the monitor in the same
-// spelling the Monitors section above uses, and the line under it says the
-// switches belong to that bar alone.
+// the other screen is behind this window. So the picker names the monitor in
+// the same spelling the Monitors section above uses, and the line under it says
+// the switches belong to that bar alone.
 //
 // A ChoiceRow AND NOT A LIST OF ROWS, which is the opposite of what the
 // recording page chose for its own monitor picker, and the difference is what
 // is being listed. That one offers every connected screen and needs a second
 // line on each to say the connector; this one offers only the screens that
 // already carry a bar, which is at most one segment per monitor and usually
-// two. ChoiceRow's own header puts its ceiling at about four options at this
-// width, and that was measured here rather than taken on trust. At the window's
-// default 820px a segment gives its label 260px with two bars; "PG32QF2B
-// (DP-3)" wants 117 and "GS27FA (HDMI-A-1)" wants 133, so two fit twice over
-// and three still fit. Four segments leave about 125px, which the first of
-// those clears and the second does not -- so four bars is a real ceiling and
-// the fourth label elides to its model name. Four bars is also four monitors
-// with a bar switched on apiece, and at that point the segments are the smaller
-// problem.
+// two. Four options is about what a ChoiceRow can show, and four bars is four
+// monitors with a bar switched on apiece.
 //
 // WHAT IT DOES NOT DO IS APPEAR WHEN THERE IS ONE BAR. A picker between one
 // thing is the same furniture "All" was on a single-monitor machine, and
@@ -70,33 +62,18 @@
 // it would look like a working control. With one bar the section is exactly
 // what it was -- a heading reading "Widgets" and the switches under it.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs
-import qs.components
-// qs.modules IS USED AND qmllint SAYS IT IS NOT. `Themes.title` below reads a
-// singleton out of it, and the linter reports the line as an unused import
-// anyway -- so it is silenced here rather than deleted, because deleting it is
-// what the linter is asking for and it breaks the page.
-//
-// MEASURED, because the same shape had already cost a day elsewhere. Take the
-// line out and the shell says, on every start:
-//
-//     WARN scene: @modules/settings/pages/BarPage.qml[320:-1]:
-//                 ReferenceError: Themes is not defined
-//
-// WHY IT HAPPENS HERE AND NOT IN EVERY FILE: a settings page is loaded BY URL,
-// through the window's own Loader, not imported as a type from a module. A
-// singleton resolves through an explicit module import on that path and
-// through the surrounding module's scope on the other, and qmllint only models
-// the second. themes/windows/Fluent.qml carries the same note from the theme
-// side, where it was found first: relative imports there produced 2240
-// `Unable to assign [undefined]` warnings against zero for the module form.
+// For `Themes.title` below. qmllint calls it unused; without it the shell says
+// "ReferenceError: Themes is not defined".
 //qmllint disable unused-imports
 import qs.modules
 //qmllint enable unused-imports
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Bar"
@@ -201,32 +178,33 @@ SettingsPage {
     // where hiding a control is right: with one screen the only row here
     // answers a question that cannot come up -- where the bar goes -- and the
     // answer would be the same whatever you pressed.
-    SettingsSection {
-        width: parent.width
+    Section {
         visible: Screens.all.length > 1
         glyph: Icons.monitor
         title: "Monitors"
 
-        Repeater {
+        Repeat {
             model: Screens.all
 
             ToggleRow {
+                id: bar
+
                 required property var modelData
 
                 glyph: Icons.monitor
-                label: `Bar on ${root.screenLabel(modelData)}`
-                checked: Screens.hasBar(modelData)
+                label: `Bar on ${root.screenLabel(bar.modelData)}`
+                checked: Screens.hasBar(bar.modelData)
                 // The last remaining bar cannot be switched off; see barCount.
-                enabled: !checked || root.barCount > 1
+                enabled: !bar.checked || root.barCount > 1
                 onToggled: value => {
-                    Config.setBarOnScreen(Config.screenKey(modelData), value, Screens.mainKey);
+                    Config.setBarOnScreen(Config.screenKey(bar.modelData), value, Screens.mainKey);
 
                     // Switching off the bar somebody has picked revokes the
                     // choice rather than parking it: see barScreen for why an
                     // unplugged monitor is treated the other way round. Without
                     // this the picker would fall back while the page is open
                     // and then silently jump back the moment the bar returned.
-                    if (!value && Config.screenKey(modelData) === root.barChoice)
+                    if (!value && Config.screenKey(bar.modelData) === root.barChoice)
                         root.barChoice = "";
                 }
             }
@@ -234,8 +212,7 @@ SettingsPage {
     }
 
     // ---------------- The widgets, for one bar at a time ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.windowTiles
 
         // "Widgets", ALWAYS, AND NOT THE SELECTED MONITOR'S NAME. Two reasons,
@@ -244,7 +221,7 @@ SettingsPage {
         // A heading is not where a control's value belongs: the picker is
         // inside the card with the switches it aims, where the eye already is.
         //
-        // And SettingsSearch indexes a row under the `title` of the section it
+        // And the search indexes a row under the `title` of the section it
         // was found in, so this string is half of every widget row's trail in
         // the search results. A title following the picker would make "Island"
         // read as "Bar > Widgets on GS27FA (HDMI-A-1)" or as
@@ -269,38 +246,17 @@ SettingsPage {
         // and a list whose monitors are all unplugged falls back to it too. It
         // also means an unplugged monitor's segment simply goes, taking with
         // it the old problem of switches pointed at a screen that is not there.
-        // NOT BUILT AT ALL WITH ONE BAR, AND NOT MERELY HIDDEN, which is a
-        // Loader for one reason: SettingsSearch cannot tell the difference.
-        // Its walk recurses `children` and indexes anything with a `label`,
-        // and it deliberately does NOT look at `visible` -- it cannot. Every
-        // page but the one the rail has selected is invisible, and an item's
-        // visibility is inherited from its parent, so a walk that skipped
-        // invisible items would return results from the current page only.
-        //
-        // A `visible: false` picker is therefore still a search result: type
-        // "bar" on a single-monitor machine and "Bar being edited" comes back,
-        // leading to a page with no such control on it. That is a dead offer,
-        // which is the thing this whole section is about not making. An
-        // inactive Loader has no item under it, so there is nothing to walk.
-        //
-        // `visible` as well as `active`, because a Column still spends its
-        // spacing on a zero-height child that is visible.
-        Loader {
-            width: parent.width
-
-            active: root.barCount > 1
+        ChoiceRow {
             visible: root.barCount > 1
 
-            sourceComponent: ChoiceRow {
-                glyph: Icons.monitor
-                label: "Bar being edited"
-                options: Screens.barScreens.map(screen => ({
-                    label: root.screenLabel(screen),
-                    value: Config.screenKey(screen)
-                }))
-                value: root.barKey
-                onChosen: value => root.barChoice = value
-            }
+            glyph: Icons.monitor
+            label: "Bar being edited"
+            options: Screens.barScreens.map(screen => ({
+                label: root.screenLabel(screen),
+                value: Config.screenKey(screen)
+            }))
+            value: root.barKey
+            onChosen: value => root.barChoice = value
         }
 
         // SAID OUT LOUD RATHER THAN LEFT TO BE INFERRED, because the shape of
@@ -308,20 +264,11 @@ SettingsPage {
         // else, and somebody who remembers "All" has every reason to read a
         // segmented picker over eight switches as a scope again. One line, and
         // only while there is more than one bar for it to be about.
-        SectionNote {
+        Note {
             visible: root.barCount > 1
-
-            // A TOP PADDING, WHICH THE OTHER NOTES ON THIS PAGE DO NOT HAVE,
-            // because the row above this one is not shaped like the rows above
-            // those. A ToggleRow centres its label in a tall row and leaves
-            // slack under it; a ChoiceRow's segment track ends four pixels from
-            // its own bottom edge, so without this the sentence is printed
-            // against the track.
-            topPadding: 6
 
             text: "Each bar keeps its own complete set, so these switches "
                 + "change the bar named above and no other."
-            font.pointSize: Theme.fontSize - 2
         }
 
         // AND THE THEME DECIDES WHICH SWITCHES EXIST AT ALL.
@@ -335,13 +282,12 @@ SettingsPage {
         //
         // Said rather than left as a shorter list, because a section that
         // silently loses half its rows when you change themes reads as a bug.
-        SectionNote {
+        Note {
             visible: Theme.barWidgetsDeclared
 
             text: `The ${Themes.title} theme draws its own bar, so only the `
                 + "widgets it has appear here. Switch themes to get the rest "
                 + "back."
-            font.pointSize: Theme.fontSize - 2
         }
 
         ToggleRow {
@@ -379,13 +325,13 @@ SettingsPage {
         // it stay -- they are anchored to the middle of the bar, not to the
         // island -- which is worth saying before somebody reads their staying
         // as the switch not having worked.
-        SectionNote {
+        Note {
             visible: !Config.barWidget(root.barKey, "island")
+                && Themes.offers("dashboard")
 
-            text: "SUPER + D still opens the dashboard. The do-not-disturb "
+            text: "Its shortcut still opens the dashboard. The do-not-disturb "
                 + "and capture badges stay: they belong to the middle of the "
                 + "bar rather than to the island."
-            font.pointSize: Theme.fontSize - 2
         }
 
         ToggleRow {
@@ -419,7 +365,7 @@ SettingsPage {
             onToggled: value => Config.setBarWidget(root.barKey, "keyboardLayout", value)
         }
 
-        SectionNote {
+        Note {
             visible: Config.barWidget(root.barKey, "keyboardLayout") && Config.keyboardLayouts.length < 2
 
             text: "Only one layout is configured, so there is nothing to "
@@ -467,13 +413,12 @@ SettingsPage {
         //
         // "FROM THIS BAR", scoped like the line under the gear: with two bars
         // the other screen still has its flag.
-        SectionNote {
+        Note {
             visible: !Config.barWidget(root.barKey, "updates")
 
             text: "This bar will not say when the machine has fallen behind. "
                 + "The Updates page still does, and so does "
                 + "`qs ipc call updates status`."
-            font.pointSize: Theme.fontSize - 2
         }
 
         ToggleRow {
@@ -495,11 +440,10 @@ SettingsPage {
         // a single card it reads as a statement about the desktop, and with
         // two bars it would be a false one -- the other screen still has its
         // gear. The line is otherwise the one that was here.
-        SectionNote {
+        Note {
             visible: !Config.barWidget(root.barKey, "settingsButton")
 
             text: "The gear is gone from this bar. SUPER + C still opens this window."
-            font.pointSize: Theme.fontSize - 2
         }
 
         // REPURPOSED RATHER THAN REMOVED. This row used to read "This
@@ -519,7 +463,7 @@ SettingsPage {
         // bar's reset and not the page's.
         //
         // IT NAMES THE MONITOR IN ITS SECOND LINE and not in its label. The
-        // label is what SettingsSearch indexes and what a search result shows,
+        // label is what the search indexes and what a search result shows,
         // so a label following the picker would be a result whose text depends
         // on which segment was pressed last. The description is not indexed,
         // which makes it the right place for the one thing that has to be
@@ -527,13 +471,11 @@ SettingsPage {
         // to be drawn once per bar must not be readable as resetting all of
         // them.
         //
-        // A ROW AND NOT THE SECTION'S HEADING CHIP, which is where
-        // SettingsSection's own header argues a section-wide action
-        // belongs, and the argument is a good one -- a chip costs no
-        // vertical space and does not look like a setting. It loses here on
-        // two points now: a chip has nowhere to put the line underneath, and
+        // A ROW AND NOT THE SECTION'S OWN ACTION, which is where a section-wide
+        // action usually belongs. It loses here on two points: that action has
+        // nowhere to put the line underneath, and
         // that line is the whole explanation of what "reset" means and of
-        // which bar it means it about. A chip in the heading of a section
+        // which bar it means it about. An action in the heading of a section
         // titled "Widgets" would read as the page's reset, which is the one
         // reading it must not have.
         ActionRow {
@@ -572,8 +514,7 @@ SettingsPage {
     // It is here because this is the page about what the shell shows, and
     // an "Island" page for one row would be worse than a slightly wide
     // reading of "Bar".
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.laptop
         title: "Laptop"
 
@@ -591,14 +532,13 @@ SettingsPage {
             onToggled: value => Config.setLaptopModule("brightness", value)
         }
 
-        SectionNote {
+        Note {
             visible: Config.laptopBattery || Config.laptopBrightness
 
             text: "These two need the hardware as well as the switch: the "
                 + "battery needs one UPower reports, and the slider needs a "
                 + "backlight under /sys/class/backlight. On a machine without "
                 + "them they stay hidden and leave no gap."
-            font.pointSize: Theme.fontSize - 2
         }
     }
 
@@ -608,8 +548,7 @@ SettingsPage {
     // still right. Whether a bar HAS a clock is per bar, above; whether a clock
     // is written in 24-hour time is about how this person reads a time, and two
     // clocks on two screens disagreeing about it would be a bug, not a setting.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.clock
         title: "Clock"
 

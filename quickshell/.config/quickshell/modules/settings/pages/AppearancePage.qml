@@ -19,17 +19,18 @@
 // where there is no right answer -- or, in the case of the gaps and the
 // rounding, the ones the shell does not draw at all.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell.Io
 import QtQuick
 import qs
-import qs.components
 // Themes, which is what knows the themes on disk and which one is drawn. A
 // singleton is not in scope just because it is one -- its directory has to be
 // imported, and this one lives a level above the settings modules.
 import qs.modules
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Appearance"
@@ -66,10 +67,10 @@ SettingsPage {
         return Theme.pinnedScheme;
     }
 
-    onVisibleChanged: {
-        if (visible && !themeQuery.running)
+    onOnScreenChanged: {
+        if (root.onScreen && !themeQuery.running)
             themeQuery.running = true;
-        if (visible && !schemeQuery.running)
+        if (root.onScreen && !schemeQuery.running)
             schemeQuery.running = true;
     }
 
@@ -127,8 +128,7 @@ SettingsPage {
     // property write that re-sources some loaders, and it is done before the
     // click is finished. A busy state would be a control going quiet for a
     // wait that does not happen.
-    SettingsSection {
-        width: parent.width
+    Section {
         // NOT Icons.palette, which is two rows down and is the colour's. There
         // is no theme glyph in Icons.qml and adding one is another change's to
         // make; md-widgets is the honest one of the ones there, since a theme
@@ -137,10 +137,14 @@ SettingsPage {
         glyph: Icons.widgets
         title: "Theme"
 
-        Repeater {
+        Repeat {
             model: Themes.available
+            key: "name"
 
-            PickRow {
+            ListRow {
+                id: theme
+                searchable: true
+
                 required property var modelData
 
                 glyph: Icons.widgets
@@ -149,16 +153,14 @@ SettingsPage {
                 // is what `Config.theme` holds and what
                 // themes/genesis/README.md documents, and a settings window is
                 // not where it belongs.
-                label: modelData.title
+                label: theme.modelData.title
 
-                // WHAT IS DRAWN AND NOT WHAT IS CONFIGURED, which is the rule
-                // Config.qml states at `scheme` and WallpaperPage at
-                // `currentPath`: a reading, never a prediction. The two differ
-                // in exactly one case and it is the case worth being right
-                // about -- a configured theme whose manifest stopped being
-                // readable falls back, and the picker then marks the theme
-                // that is actually on screen.
-                picked: Themes.name === modelData.name
+                // WHAT IS DRAWN AND NOT WHAT IS CONFIGURED: a reading, never a
+                // prediction. The two differ in exactly one case and it is the
+                // case worth being right about -- a configured theme whose
+                // manifest stopped being readable falls back, and the picker
+                // then marks the theme that is actually on screen.
+                selected: Themes.name === theme.modelData.name
 
                 // A THEME THIS SHELL CANNOT DRAW IS SHOWN AND NOT HIDDEN.
                 // Themes.qml falls back for one, so offering it would be a row
@@ -166,32 +168,33 @@ SettingsPage {
                 // is the same silence one step earlier, and the person it
                 // happens to is somebody who just put a theme in themes/ and
                 // is looking here to find out why nothing changed. The row is
-                // where that answer goes. `enabled` is Item's own, so it
-                // reaches the MouseArea inside without being passed: no hover
-                // highlight, no "use", no click.
-                enabled: modelData.fault === ""
-                note: modelData.fault === "interface" ? "unsupported"
-                    : modelData.fault === "unreadable" ? "unreadable" : ""
+                // where that answer goes.
+                enabled: theme.modelData.fault === ""
+
+                // "in use" comes first: for a theme that is being drawn and has
+                // since stopped being drawable, what is on screen is the more
+                // useful of the two things to say.
+                mark: theme.selected ? "in use"
+                    : theme.modelData.fault === "interface" ? "unsupported"
+                    : theme.modelData.fault === "unreadable" ? "unreadable" : ""
+                hoverMark: theme.enabled ? "use" : ""
 
                 // ONE PROPERTY, ONE WRITE. Config.qml's saveTimer section is
                 // the reason that is worth saying: two writes in one
                 // synchronous turn and the first is reverted, in memory and on
                 // disk. There is nothing else to write -- Themes reads this
                 // and everything that draws reads Themes.
-                onChosen: Config.theme = modelData.name
+                onChosen: Config.theme = theme.modelData.name
             }
         }
 
         // ONLY WHEN THERE IS SOMETHING GREYED OUT TO EXPLAIN. A permanent line
         // about what a theme is and where one comes from would be a settings
-        // window teaching the filesystem -- the same thing the note above
-        // `pickLabel` refused to do when it took the identifier off the row.
+        // window teaching the filesystem.
         // A greyed-out row is different: it is a question the window itself
         // raised, and this is the only place the answer can go.
-        SectionNote {
+        Note {
             visible: Themes.available.some(entry => entry.fault !== "")
-
-            topPadding: 4
             text: "A theme that is greyed out is on disk but cannot be drawn "
                 + "by this shell: its manifest asks for an interface this "
                 + "version does not speak, or cannot be read at all."
@@ -211,8 +214,7 @@ SettingsPage {
     // desktop; the scheme is what the desktop is MADE of. Neither of the other
     // two sources was answering a question anybody had. What came out with it
     // is in bin/desktop-scheme, above `accent_args`.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.palette
         title: "Colour"
 
@@ -259,21 +261,32 @@ SettingsPage {
             description: `The ${Themes.title} theme sets the colours for the whole desktop, so there is nothing to choose here. Switch themes above to change them.`
         }
 
-        Repeater {
+        Repeat {
             model: Theme.pinnedScheme === "" ? root.schemes : []
+            key: "name"
 
-            PickRow {
+            ListRow {
+                id: scheme
+                searchable: true
+
                 required property var modelData
 
                 glyph: Icons.palette
-                label: modelData.label
-                picked: Config.scheme === modelData.name
+                label: scheme.modelData.label
+                selected: Config.scheme === scheme.modelData.name
 
                 // THE ROW THAT WAS CLICKED IS THE ROW THAT SAYS SO. A spinner
                 // at the top of the section would be true and useless: it
                 // cannot answer the only question there is while the desktop is
                 // mid-change, which is whether it took the one that was pressed.
-                applying: Config.schemeApplying === modelData.name
+                //
+                // Not the opposite of `selected`: `desktop-scheme` writes its
+                // state file before it starts the render, so a row becomes the
+                // one in use a moment before it stops being applied. While both
+                // are true the word is the one about to stop being true.
+                busy: Config.schemeApplying === scheme.modelData.name
+                mark: scheme.busy ? "Applying…" : scheme.selected ? "in use" : ""
+                hoverMark: "use"
 
                 // AND EVERY ROW GOES QUIET, not only that one. Applying ends in
                 // `wallpaper-switch reapply` -- a full matugen render over
@@ -282,18 +295,15 @@ SettingsPage {
                 // are three renders writing the same files, with the last to
                 // FINISH winning rather than the last to be asked for.
                 // Config.setScheme refuses the second one as well; this is what
-                // makes the refusal visible instead of silent. `enabled` is
-                // Item's own, so it reaches the MouseArea below it without
-                // being passed: no hover highlight, no "use", no click.
+                // makes the refusal visible instead of silent.
                 enabled: Config.schemeApplying === ""
 
-                onChosen: Config.setScheme(modelData.name)
+                onChosen: Config.setScheme(scheme.modelData.name)
             }
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Transparency"
 
         StepperRow {
@@ -348,8 +358,7 @@ SettingsPage {
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Windows"
 
         // THE COMPOSITOR'S, NOT THE SHELL'S, which is why it sits in its own
@@ -443,8 +452,7 @@ SettingsPage {
     // settings -- which is what the `desktop-tweak` script exists to keep in
     // step. See its header: how many of the three need telling separately is
     // itself a difference between the two flavors.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.cursor
         title: "Pointer"
 
@@ -490,11 +498,9 @@ SettingsPage {
             checked: Config.cursorAuto
             onToggled: value => Config.setTweak("cursor-auto", value ? 1 : 0)
         }
-
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Type"
 
         StepperRow {
@@ -534,236 +540,6 @@ SettingsPage {
             hint: "Only Nerd Font variants are offered: every icon in this "
                 + "shell is a glyph from this font, and a family without them "
                 + "would leave empty boxes everywhere."
-        }
-    }
-
-    // ---------------- One thing, offered ----------------
-    //
-    // AN INLINE COMPONENT AND NOT components/ListRow.qml, AND THIS IS NO
-    // LONGER A DEFERRAL. The note here used to say that a THIRD list of this
-    // shape would be the moment to lift it out, and that the lifting was the
-    // next change rather than that one. Both halves have since happened. The
-    // theme picker at the top of this page was the third list; ListRow is
-    // where four other lists went -- the sound page's DeviceRow, the recording
-    // page's own PickRow, and the updates page's UnitRow and PkgRow -- and the
-    // recording page no longer has a copy of anything, it draws ListRows. So
-    // the question was finally asked properly, and the answer is no.
-    //
-    // MEASURED, NOT ARGUED. Both rows were built side by side in one process,
-    // under one Theme, at one width -- genesis, 420 px, fontSize 11 -- and
-    // this row was compared against the obvious translation of it,
-    // `ListRow { selected: picked; mark: applying ? applyingLabel : "";
-    // interactive: !busy }`:
-    //
-    //                       PickRow                  ListRow translation
-    //   applying, height    32.00                    36.00
-    //   applying, the word  "Applying…", 64.7 px,    NOTHING DRAWN
-    //                       Theme.primary
-    //   "in use", the word  64.7 px, right-aligned   43.1 px, left-aligned in
-    //                       in a fixed gutter        a column that collapses
-    //   an inert sibling    opacity 0.50             opacity 1.00
-    //
-    // THE WORD IS THE ONE THAT DECIDES IT. ListRow's mark is gated on
-    // `selected` -- themes/genesis/components/ListRow.qml draws
-    // `selected ? mark : hovered ? hoverMark : ""` -- and `applying` is
-    // deliberately not `picked`, for the reason the property below gives. In
-    // the only window that matters, after the click and before the state file
-    // catches up, the row is NOT selected, so the word does not draw at all
-    // and the row says nothing while it is the one thing happening.
-    //
-    // The height is the second fault, and it is the lever rather than the
-    // component: `interactive: false` in ListRow does not mean disabled, it
-    // selects the READING SHAPE, so a busy row grows four pixels and reflows
-    // the section under the pointer at the instant of the click. `enabled` is
-    // the right lever and is what this row uses -- but ListRow has no opacity
-    // treatment at all, so the siblings would not step back either.
-    //
-    // CLOSING THE GAP TAKES FOUR CHANGES AND NOT ONE: a mark rank that
-    // outranks `selected`, an accent colour for it, a reserved gutter, and a
-    // dim while disabled. Three of the four change how the nine ListRows on
-    // the sound, recording and updates pages already draw. Four sources were
-    // absorbed into that component deliberately; a fifth that only fits once
-    // it has grown a second personality is a fifth that should stay out.
-    //
-    // WHAT WAS SCHEME-SHAPED AND IS NOW A PROPERTY: the glyph, which was
-    // Icons.palette in the file; the word shown while something is being
-    // applied, which not every list has; and `note`, which is new and is how a
-    // row says why it cannot be chosen.
-    component PickRow: Rectangle {
-        id: pick
-
-        property string glyph: ""
-        property string label: ""
-        property bool picked: false
-        // This row's answer is the one being applied right now. NOT the
-        // opposite of `picked` and not exclusive with it: `desktop-scheme`
-        // writes its state file before it starts the render, so a row becomes
-        // the one in use a moment before it stops being the one being applied.
-        //
-        // A list whose choice lands immediately -- the themes above -- leaves
-        // both this and `applyingLabel` alone and never draws either.
-        property bool applying: false
-        property string applyingLabel: "Applying…"
-
-        // WHY THIS ROW CANNOT BE CHOSEN, in one word, or "" for a row that
-        // can. It sits where "use" would and it is what makes a disabled row
-        // an explanation rather than a row that has stopped working: a
-        // disabled row takes no hover events, so without this there is nothing
-        // in the column at all.
-        property string note: ""
-
-        signal chosen
-
-        width: parent ? parent.width : 320
-        implicitHeight: Math.max(32, pickLabel.implicitHeight + 12)
-
-        radius: Theme.groupRadius
-        color: pickMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-
-        // THE ROWS THAT ARE NOT HAPPENING STEP BACK, and the one that is stays
-        // where it was. Disabling on its own is invisible until the pointer is
-        // over a row and nothing lights up, which is feedback that arrives
-        // after the click rather than before it.
-        opacity: pick.enabled || pick.applying ? 1 : 0.5
-
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.animDuration }
-        }
-
-        Behavior on color {
-            ColorAnimation { duration: Theme.animDuration }
-        }
-
-        Text {
-            id: pickGlyph
-
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-
-            text: pick.glyph
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.iconSize
-            // The accent marks the one in use and nothing else, which is what
-            // every other list in this window does.
-            color: pick.picked ? Theme.primary : Theme.textOnSurfaceVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-        }
-
-        // THE NAME, AND NOTHING UNDER IT. There was a second line here
-        // carrying the scheme's identifier -- `tokyo-night` beneath `Tokyo
-        // Night` -- and it was a filename shown to somebody choosing a colour.
-        // The identifier has not gone anywhere: it is still what
-        // `desktop-scheme <name>` takes in a terminal and schemes/README.md
-        // still documents it. A settings window is not where it belongs.
-        Text {
-            id: pickLabel
-
-            anchors.left: pickGlyph.right
-            anchors.leftMargin: Theme.itemSpacing
-            anchors.right: mark.left
-            anchors.rightMargin: Theme.itemSpacing
-            anchors.verticalCenter: parent.verticalCenter
-
-            text: pick.label
-            elide: Text.ElideRight
-
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize
-            font.weight: pick.picked ? Font.Bold : Theme.fontWeight
-            color: pick.picked ? Theme.primary : Theme.textOnSurface
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-        }
-
-        // WIDE ENOUGH FOR THE LONGEST OF THE WORDS, always, so the name beside
-        // it is not re-elided at the instant of the click -- the same call
-        // WallpaperPage.qml's "Change" chip makes and for the same reason: this
-        // is right-anchored, so growing eats leftwards into the label.
-        //
-        // WHICH WORD IS LONGEST IS THE CALL SITE'S NOW, so it is chosen here
-        // rather than written down: "Applying…" was the only candidate while
-        // this was the scheme's row, and a theme's "unsupported" is longer.
-        // "use" is not in the list because "in use" contains it. Compared by
-        // CHARACTER COUNT, which is a proxy for width -- these are short words
-        // in one font at one size, and the column only has to be big enough.
-        //
-        // AND IT IS A HIDDEN Text AND NOT A TextMetrics, which is the same
-        // call themes/genesis/island/ReplayControl.qml makes and for the same
-        // measured reason: the two do not agree about the width of one string
-        // in one font, and the Text is the one that is right, because the Text
-        // is the one that draws. Measured offscreen in this face, at the
-        // shipped size, this column's three longest candidates:
-        //
-        //   "unsupported"   TextMetrics 78.00   Text 79.06   ink 78 px
-        //   "unreadable"    TextMetrics 71.00   Text 71.88   ink 71 px
-        //   "Applying…"     TextMetrics 65.00   Text 64.69   ink 64 px
-        //
-        // TextMetrics comes back whole-numbered at every size tried and lands
-        // on whichever side it likes -- under the Text for the first two, over
-        // it for the third. Under is the one that costs something. There is no
-        // elide in this column, so a reservation that is short does not clip
-        // the word: the Text is right-aligned in a box narrower than its own
-        // layout, and it paints out past its own left edge -- into the gap
-        // `pickLabel` was elided to leave, and at the instant a theme row goes
-        // grey. At the shipped size the ink still just fits; at a fontSize of
-        // 16 the reservation is 2.3 px short and a rendered "unsupported" puts
-        // a painted pixel outside it.
-        //
-        // `visible: false` and nothing else -- an invisible Text still lays
-        // its string out, and this one is not in any layout to disturb.
-        Text {
-            id: markMetrics
-
-            visible: false
-            font: mark.font
-            text: [pick.applyingLabel, pick.note, "in use"]
-                .reduce((widest, word) => word.length > widest.length ? word : widest, "")
-        }
-
-        Text {
-            id: mark
-
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-
-            width: markMetrics.implicitWidth
-            horizontalAlignment: Text.AlignRight
-
-            // APPLYING BEATS IN USE while both are true, because it is the one
-            // about to stop being true. `use` is only the hover affordance, and
-            // it disappears on its own: a disabled row takes no hover events.
-            //
-            // AND `note` SITS BELOW "in use" rather than above it, which only
-            // matters for a theme that is being drawn and has since stopped
-            // being drawable. What is on screen is the more useful of the two
-            // things to say, and the row is disabled either way.
-            text: pick.applying ? pick.applyingLabel
-                : pick.picked ? "in use"
-                : pick.note !== "" ? pick.note
-                : pickMouse.containsMouse ? "use" : ""
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize - 2
-            color: pick.applying ? Theme.primary : Theme.outline
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
-        }
-
-        MouseArea {
-            id: pickMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: pick.chosen()
         }
     }
 }

@@ -40,14 +40,15 @@
 // that pretends to a capability it does not have is worse than one that
 // names the tool that has it.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Services.Pipewire
 import QtQuick
 import qs
-import qs.components
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Sound"
@@ -141,25 +142,10 @@ SettingsPage {
     // show up as such to anything watching and would keep the device busy
     // forever.
     //
-    // `root.onScreen` AND NOT `root.visible`, WHICH IS WHAT THIS FILE USED TO
-    // SAY and what made the paragraph above come true. `visible` is the page's
-    // position in the rail and nothing else: a hidden window does not make its
-    // content item invisible, so the selected page reads visible=true with the
-    // settings window shut.
-    //
-    // MEASURED, on a throwaway probe of exactly this shape -- a FloatingWindow
-    // bound to a flag, a child item bound to a page index, two peak monitors
-    // -- counting the capture streams PipeWire really has with
-    // `pw-dump | grep -c "Quickshell Peak Detect"`:
-    //
-    //                            gated on visible   gated on onScreen
-    //     never opened                          2                   0
-    //     window open                           2                   2
-    //     window closed again                   2                   0
-    //
-    // The left column is this shell recording from the microphone with nothing
-    // on screen, until it is restarted. See SettingsPage.qml for what onScreen
-    // folds in and what it deliberately does not.
+    // `root.onScreen` folds in the window being open, which is the half that
+    // matters: gated on the page being the selected one alone, this shell kept
+    // recording from the microphone with nothing on screen. Measured by counting
+    // the streams with `pw-dump | grep -c "Quickshell Peak Detect"`.
     PwNodePeakMonitor {
         id: outputPeak
 
@@ -172,6 +158,14 @@ SettingsPage {
 
         node: root.source
         enabled: root.onScreen
+    }
+
+    // Leaving the page is a "never mind" for a key being chosen. Otherwise the row
+    // goes on listening from a page nobody can see, and the next key typed
+    // becomes the push-to-talk key.
+    onOnScreenChanged: {
+        if (!root.onScreen)
+            talkKey.cancel();
     }
 
     // ---------------- Naming an application ----------------
@@ -247,514 +241,12 @@ SettingsPage {
             : (peer.description || peer.name || "");
     }
 
-    // ---------------- A volume, and the button that silences it ----------------
-    //
-    // AN INLINE COMPONENT AND NOT A FILE IN components/, which is a departure
-    // worth naming. Everything in that directory is deliberately ignorant of
-    // where its values come from -- ToggleRow takes a bool, StepperRow takes
-    // a number -- and these three know what a PipeWire node is. Putting them
-    // there would be the first component in that directory that cannot be
-    // used by a page that has nothing to do with sound. They are used two and
-    // three times each, all of them on this page, so they live on it.
-    component VolumeLine: Item {
-        id: line
-
-        property var node: null
-        // Only for the search index, which duck-types on `label` -- see the
-        // header of SettingsSearch.qml. Nothing draws it: the glyph and the
-        // section heading already say which volume this is, and a word in
-        // front of the slider would push it into half the width.
-        property string label: ""
-
-        property string glyph: ""
-        property real peak: 0
-        property bool showMeter: false
-
-        // PAST 100% ON PURPOSE, and this is where this page and the island
-        // part company. The island clamps a mouse drag at 1.0 on the argument
-        // that software gain should not be reached by accident, and that is
-        // right for a control that hangs off the bar under a moving pointer.
-        // It leaves nowhere to SEE the state, though: the keyboard keys go to
-        // 150% (see hyprland.lua), and this machine's headset was sitting at
-        // 125% while the island drew a full bar and said 100%. A settings
-        // page is where a value gets told the truth about itself, so the
-        // range is the real one and the mark at 1.0 says where the hardware
-        // stops and the arithmetic starts.
-        readonly property real maximum: 1.5
-
-        readonly property var audio: line.node?.audio ?? null
-        readonly property bool muted: line.audio?.muted ?? false
-        readonly property real volume: line.audio?.volume ?? 0
-        readonly property bool loud: line.volume > 1.001
-
-        readonly property color accent: line.muted ? Theme.outline
-            : line.loud ? Theme.warning : Theme.primary
-
-        width: parent ? parent.width : 320
-        implicitHeight: 46
-
-        // No device at all -- every output unplugged, or PipeWire still
-        // coming up. Dimmed and inert rather than hidden: a section that
-        // loses its first row looks broken, and one that greys out looks like
-        // what it is.
-        enabled: line.node !== null
-        opacity: line.node ? 1 : 0.4
-
-        Rectangle {
-            id: muteButton
-
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding - 6
-            anchors.top: parent.top
-            anchors.topMargin: 6
-
-            width: 32
-            height: 32
-            radius: height / 2
-            color: muteMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent"
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            Text {
-                anchors.centerIn: parent
-                text: line.glyph
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.iconSize
-                color: line.muted ? Theme.outline : Theme.textOnSurface
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
-            }
-
-            MouseArea {
-                id: muteMouse
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (line.audio)
-                        line.audio.muted = !line.audio.muted;
-                }
-            }
-        }
-
-        Text {
-            id: percent
-
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding
-            anchors.verticalCenter: muteButton.verticalCenter
-
-            // Wide enough for the longest thing it ever says, so the slider
-            // beside it keeps one length instead of breathing in and out as
-            // the number crosses 100 or the row is muted.
-            //
-            // MEASURED BY THE THING THAT DRAWS. See the two hidden Texts
-            // below for why they are not TextMetrics any more.
-            width: Math.max(mutedMetrics.implicitWidth, loudMetrics.implicitWidth)
-            horizontalAlignment: Text.AlignRight
-
-            text: line.muted ? mutedMetrics.text : `${Math.round(line.volume * 100)}%`
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize
-            font.weight: Font.Bold
-            color: line.muted ? Theme.outline
-                : line.loud ? Theme.warning : Theme.textOnSurface
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            // HIDDEN Texts AND NOT TextMetrics, which is the same call
-            // themes/genesis/island/ReplayControl.qml makes and for the same
-            // measured reason: a TextMetrics and a Text do not agree about the
-            // width of one string in one font, and the Text is the one that is
-            // right, because the Text is the one that draws.
-            //
-            // THIS IS THE WORST OF THE FIVE PLACES THE SHELL DID IT, and the
-            // only one whose ink actually crossed its own edge at the SHIPPED
-            // font size rather than only at a larger one, so the numbers are
-            // worth writing down. "muted" in this face, bold, at fontSize 11:
-            //
-            //   TextMetrics.width  43.00      <- what was reserved
-            //   Text.implicitWidth 45.00      <- what is laid out
-            //   painted ink        44 px      <- counted from a grab
-            //
-            // The ink is the row that settles it, and it does not fit in 43.
-            // There is no elide here, so nothing clipped and nothing looked
-            // broken -- a Text with less width than it needs and AlignRight
-            // simply paints out past its own left edge. The word crossed into
-            // the gap the slider was anchored to leave, by a pixel, in exactly
-            // the state the pointer had just clicked into.
-            //
-            // 2 px AND NOT A ROUNDING ERROR: five characters of a monospaced
-            // face at 9.00 px of advance each is 45, and TextMetrics answers
-            // 43. It is a different measurement of the same font, not the same
-            // measurement rounded.
-            //
-            // `visible: false` and nothing else -- an invisible Text still
-            // lays its string out, and these two are in no layout to disturb.
-            Text {
-                id: mutedMetrics
-
-                visible: false
-                font: percent.font
-                text: "muted"
-            }
-
-            Text {
-                id: loudMetrics
-
-                visible: false
-                font: percent.font
-                text: "150%"
-            }
-        }
-
-        VolumeSlider {
-            id: slider
-
-            // The page scrolls and this does not. See the note on the property
-            // itself: the pointer crosses these on the way down the page far
-            // more often than it stops on one.
-            wheelEnabled: false
-
-            anchors.left: muteButton.right
-            anchors.leftMargin: Theme.itemSpacing
-            anchors.right: percent.left
-            anchors.rightMargin: Theme.itemSpacing
-            anchors.verticalCenter: muteButton.verticalCenter
-
-            value: line.volume
-            maximum: line.maximum
-            notch: 1
-            accent: line.accent
-
-            onMoved: value => {
-                if (!line.audio)
-                    return;
-                line.audio.volume = value;
-                // Moving the slider is a request to hear something, so it
-                // takes the mute off rather than moving a value that changes
-                // nothing. Only on the way up: dragging a muted row to zero
-                // and having it unmute itself would be worse.
-                if (line.muted && value > 0)
-                    line.audio.muted = false;
-            }
-        }
-
-        LevelMeter {
-            anchors.left: slider.left
-            anchors.right: slider.right
-            anchors.top: slider.bottom
-            anchors.topMargin: 3
-
-            visible: line.showMeter
-            peak: line.peak
-            active: line.showMeter && !line.muted
-            accent: line.accent
-        }
-    }
-
-    // A row whose value is a KEY, chosen by pressing it.
-    //
-    // WHY IT LIVES HERE AND NOT IN components/. Everything in components/ is
-    // ignorant of where its value comes from; this one knows what an xkb
-    // keysym is called and which keys a compositor bind can be written on,
-    // which is knowledge about the thing being configured rather than about
-    // settings rows. Same argument as VolumeLine above.
-    //
-    // PRESSING THE KEY, not choosing it from a list. The list would be a
-    // thousand keysyms long, and the question "which key do I want to hold" is
-    // one the fingers answer faster than the eyes.
-    component KeyPickerRow: Rectangle {
-        id: picker
-
-        property string glyph: ""
-        property string label: ""
-        property string keyName: ""
-
-        // True while the next key press is the answer rather than a keystroke.
-        property bool capturing: false
-        // Set when a key was pressed that cannot be written into a bind, and
-        // cleared a moment later. It replaces the value in the chip, so the
-        // refusal appears where the answer would have.
-        property bool refused: false
-
-        signal picked(string keysym)
-
-        width: parent ? parent.width : implicitWidth
-        implicitWidth: 320
-        implicitHeight: Theme.groupHeight
-
-        radius: Theme.groupRadius
-        color: pickerMouse.containsMouse || picker.capturing ? Theme.surfaceContainerHigh : "transparent"
-
-        Behavior on color {
-            ColorAnimation { duration: Theme.animDuration }
-        }
-
-        // The keys that cannot be the answer, and the reason is the same for
-        // both halves: the bind is written with ignore_mods, which means the
-        // modifiers are not looked at when it is matched. A bind ON a modifier
-        // would be asking the compositor to match the thing it was told to
-        // ignore.
-        readonly property var modifierKeys: [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt,
-            Qt.Key_AltGr, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R,
-            Qt.Key_Hyper_L, Qt.Key_Hyper_R, Qt.Key_CapsLock, Qt.Key_NumLock,
-            Qt.Key_ScrollLock, Qt.Key_Mode_switch]
-
-        // Qt's key code to the name xkb -- and therefore the bind -- uses.
-        //
-        // RETURNS EMPTY FOR ANYTHING IT DOES NOT KNOW, and the row refuses
-        // rather than falling back to `code:NN`. The keycode is the tempting
-        // fallback because it always exists, but Qt's nativeScanCode and
-        // Hyprland's `code:` do not provably agree about the offset between
-        // evdev numbering and X11 numbering, and a bind on the wrong key is
-        // worse than a bind that was never written -- it would open the
-        // microphone on a key nobody is watching. `desktop-tweak` still
-        // accepts code:NN by hand for whoever wants to check it.
-        function keysymFor(key: int): string {
-            if (key >= Qt.Key_A && key <= Qt.Key_Z)
-                return String.fromCharCode(97 + (key - Qt.Key_A));
-            if (key >= Qt.Key_0 && key <= Qt.Key_9)
-                return String.fromCharCode(48 + (key - Qt.Key_0));
-            // Contiguous in Qt, and F13 upwards is the interesting half here:
-            // a keyboard that can send one has a key nothing else wants.
-            if (key >= Qt.Key_F1 && key <= Qt.Key_F35)
-                return `F${key - Qt.Key_F1 + 1}`;
-
-            switch (key) {
-            case Qt.Key_Space:        return "space";
-            case Qt.Key_Backslash:    return "backslash";
-            case Qt.Key_Bar:          return "bar";
-            case Qt.Key_Slash:        return "slash";
-            case Qt.Key_Question:     return "question";
-            case Qt.Key_Semicolon:    return "semicolon";
-            case Qt.Key_Colon:        return "colon";
-            case Qt.Key_Apostrophe:   return "apostrophe";
-            case Qt.Key_QuoteDbl:     return "quotedbl";
-            case Qt.Key_BracketLeft:  return "bracketleft";
-            case Qt.Key_BracketRight: return "bracketright";
-            case Qt.Key_BraceLeft:    return "braceleft";
-            case Qt.Key_BraceRight:   return "braceright";
-            case Qt.Key_Comma:        return "comma";
-            case Qt.Key_Period:       return "period";
-            case Qt.Key_Minus:        return "minus";
-            case Qt.Key_Underscore:   return "underscore";
-            case Qt.Key_Equal:        return "equal";
-            case Qt.Key_Plus:         return "plus";
-            case Qt.Key_QuoteLeft:    return "grave";
-            case Qt.Key_AsciiTilde:   return "asciitilde";
-            case Qt.Key_Less:         return "less";
-            case Qt.Key_Greater:      return "greater";
-            case Qt.Key_Exclam:       return "exclam";
-            case Qt.Key_At:           return "at";
-            case Qt.Key_NumberSign:   return "numbersign";
-            case Qt.Key_Dollar:       return "dollar";
-            case Qt.Key_Percent:      return "percent";
-            case Qt.Key_AsciiCircum:  return "asciicircum";
-            case Qt.Key_Ampersand:    return "ampersand";
-            case Qt.Key_Asterisk:     return "asterisk";
-            case Qt.Key_ParenLeft:    return "parenleft";
-            case Qt.Key_ParenRight:   return "parenright";
-            case Qt.Key_Tab:          return "Tab";
-            case Qt.Key_Return:       return "Return";
-            case Qt.Key_Enter:        return "Return";
-            case Qt.Key_Backspace:    return "BackSpace";
-            case Qt.Key_Insert:       return "Insert";
-            case Qt.Key_Delete:       return "Delete";
-            case Qt.Key_Home:         return "Home";
-            case Qt.Key_End:          return "End";
-            case Qt.Key_PageUp:       return "Page_Up";
-            case Qt.Key_PageDown:     return "Page_Down";
-            case Qt.Key_Up:           return "Up";
-            case Qt.Key_Down:         return "Down";
-            case Qt.Key_Left:         return "Left";
-            case Qt.Key_Right:        return "Right";
-            case Qt.Key_Menu:         return "Menu";
-            case Qt.Key_Print:        return "Print";
-            case Qt.Key_Pause:        return "Pause";
-            default:                  return "";
-            }
-        }
-
-        function startCapture(): void {
-            picker.refused = false;
-            picker.capturing = true;
-            picker.forceActiveFocus();
-        }
-
-        function cancelCapture(): void {
-            picker.capturing = false;
-            picker.refused = false;
-            // THE FOCUS HAS TO GO BACK TOO, not just the flag. Leaving it here
-            // is what made the row keep the window's keyboard after it had
-            // stopped listening.
-            picker.focus = false;
-        }
-
-        // Focus leaving is a cancel. Clicking anywhere else in the window while
-        // waiting for a key has to mean "never mind" -- the alternative is a
-        // row that is still listening after the user has moved on, and the
-        // next thing they type lands in it.
-        onActiveFocusChanged: {
-            if (!picker.activeFocus)
-                picker.cancelCapture();
-        }
-
-        // AND LEAVING THE PAGE IS A CANCEL AS WELL, which is not the same
-        // event. SettingsPage hides a page it is not showing rather than
-        // destroying it, and an item that is hidden KEEPS its active focus --
-        // measured. Without this, clicking away from Sound mid-capture left
-        // the row listening from a page nobody could see: every key in the
-        // window was swallowed, and the first one it recognised silently
-        // became the new push-to-talk key.
-        onVisibleChanged: {
-            if (!picker.visible)
-                picker.cancelCapture();
-        }
-
-        Keys.onPressed: event => {
-            if (!picker.capturing)
-                return;
-
-            // Swallowed whichever branch is taken below, including the
-            // refusals: while this row is listening, the keyboard is its own.
-            event.accepted = true;
-
-            if (event.isAutoRepeat)
-                return;
-
-            if (event.key === Qt.Key_Escape) {
-                picker.cancelCapture();
-                return;
-            }
-
-            if (picker.modifierKeys.indexOf(event.key) >= 0) {
-                picker.refused = true;
-                refusalTimer.restart();
-                return;
-            }
-
-            const keysym = picker.keysymFor(event.key);
-            if (keysym === "") {
-                picker.refused = true;
-                refusalTimer.restart();
-                return;
-            }
-
-            picker.capturing = false;
-            picker.refused = false;
-            picker.focus = false;
-            picker.picked(keysym);
-        }
-
-        // Long enough to be read, short enough that the row is listening again
-        // before the finger has decided what to try instead.
-        Timer {
-            id: refusalTimer
-
-            interval: 1400
-            onTriggered: picker.refused = false
-        }
-
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.itemSpacing
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: picker.glyph !== ""
-                text: picker.glyph
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.iconSize
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: picker.label
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize
-                font.weight: Theme.fontWeight
-                color: Theme.textOnSurface
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        // The chip carries the value, the invitation and the refusal in turn,
-        // rather than a chip plus a button plus a line of helper text: all
-        // three are answers to "what key", so they belong in the same place.
-        Rectangle {
-            id: chip
-
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-
-            implicitWidth: chipText.implicitWidth + Theme.groupPadding * 2
-            implicitHeight: Theme.groupHeight - 8
-            radius: height / 2
-
-            color: picker.capturing ? Theme.primaryContainer : "transparent"
-            border.width: picker.capturing ? 0 : 1
-            border.color: Theme.outlineVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            Text {
-                id: chipText
-
-                anchors.centerIn: parent
-
-                text: picker.refused ? "Not that key"
-                    : picker.capturing ? "Press a key"
-                    : picker.keyName
-
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 1
-                font.weight: Theme.fontWeight
-                color: picker.capturing ? Theme.textOnPrimaryContainer : Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        MouseArea {
-            id: pickerMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: picker.capturing ? picker.cancelCapture() : picker.startCapture()
-        }
-    }
-
     // ---------------- Output ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.volumeHigh
         title: "Output"
 
-        VolumeLine {
+        VolumeRow {
             label: "Output volume"
             node: root.sink
             glyph: Icons.outputGlyph(`${root.sink?.name ?? ""} ${root.sink?.description ?? ""}`,
@@ -763,104 +255,59 @@ SettingsPage {
             showMeter: true
         }
 
-        // The floor under the control, so the list below reads as a different
-        // kind of thing inside the same card rather than as more rows of it.
-        // Same argument the wallpaper page's footer rule makes.
-        Item {
-            width: parent.width
-            implicitHeight: 9
+        Divider {}
 
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width - Theme.groupPadding * 2
-                height: 1
-                color: Theme.outlineVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        SectionNote {
+        Note {
             visible: root.sinks.length === 0
 
             text: "No output devices."
         }
 
-        // NO CEILING AND NO INNER SCROLL, which is a departure from the
-        // network list this was copied from -- and the reason is that the two
-        // lists are bounded by different things. The air can carry twenty
-        // access points; a machine has the sound cards that are plugged into
-        // it, which here is four outputs and four inputs and would be eight
-        // on a bad day. A cap that never bites is a cap that only costs
-        // something, and what it cost was real: a wheel turned over the list
-        // moved the list and the page at once, so a device four rows down
-        // walked out from under the pointer aimed at it.
-        //
-        // The page still scrolls, so nothing is unreachable. One scroll
-        // surface, no fight. Where a list genuinely can be long -- Wi-Fi,
-        // Bluetooth discovery, the keybind table -- the cap stays and
-        // components/ScrollList.qml settles the same fight properly.
-        Column {
-            id: sinkList
+        // NOT A `long` LIST, unlike the networks. The air can carry twenty access
+        // points; a machine has the sound cards that are plugged into it. A cap
+        // that never bites only costs something: a second scroll surface under
+        // the pointer.
+        Repeat {
+            model: root.sinks
 
-            width: parent.width
-            spacing: 2
+            ListRow {
+                id: output
 
-            Repeater {
-                model: root.sinks
+                required property var modelData
 
-                delegate: ListRow {
-                    required property var modelData
+                // `description` and not `nickname`, because it is the string
+                // wpctl and pavucontrol both print -- a settings window that
+                // renames the devices disagrees with every other tool on the
+                // machine the moment something goes wrong.
+                label: output.modelData?.description ?? ""
+                glyph: Icons.outputGlyph(`${output.modelData?.name ?? ""} ${output.modelData?.description ?? ""}`,
+                    false, 1)
+                selected: output.modelData === root.sink
 
-                    // `description` and not `nickname`, because it is the
-                    // string wpctl and pavucontrol both print -- a settings
-                    // window that renames the devices disagrees with every
-                    // other tool on the machine the moment something goes
-                    // wrong.
-                    //
-                    // AND `name` AND NOT `label`, which is the property that
-                    // decides whether the settings search indexes this row.
-                    // An output is machine data and was never in that index;
-                    // components/ListRow.qml carries the whole of why the
-                    // choice is spelled out at the call site.
-                    name: modelData?.description ?? ""
-                    glyph: Icons.outputGlyph(`${modelData?.name ?? ""} ${modelData?.description ?? ""}`,
-                        false, 1)
-                    selected: modelData === root.sink
+                // Says what this row IS, or what a click would do to it.
+                mark: "default"
+                hoverMark: "use"
 
-                    // Says what this row IS, or what a click would do to it.
-                    // The same shape the network list uses, and the same
-                    // reason: repeating what the row already shows teaches
-                    // nobody anything.
-                    mark: "default"
-                    hoverMark: "use"
+                // WORTH ITS OWN MARK, and this machine is the argument: two of
+                // its four outputs sit at zero and muted. Switching to one of
+                // them and hearing nothing is a minute of thinking the change
+                // failed, and the row knew all along.
+                markGlyph: (output.modelData?.audio?.muted ?? false) ? Icons.volumeMuted : ""
 
-                    // WORTH ITS OWN MARK, and this machine is the argument:
-                    // two of its four outputs sit at zero and muted.
-                    // Switching to one of them and hearing nothing is a
-                    // minute of thinking the change failed, and the row knew
-                    // all along.
-                    markGlyph: (modelData?.audio?.muted ?? false) ? Icons.volumeMuted : ""
-
-                    // Verified against a live machine rather than assumed:
-                    // writing this property moved the default off the
-                    // headset and onto HDMI, and putting the old node back
-                    // moved it home again.
-                    onChosen: Pipewire.preferredDefaultAudioSink = modelData
-                }
+                // Verified against a live machine rather than assumed: writing
+                // this property moved the default off the headset and onto HDMI,
+                // and putting the old node back moved it home again.
+                onChosen: Pipewire.preferredDefaultAudioSink = output.modelData
             }
         }
     }
 
     // ---------------- Input ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.microphone
         title: "Input"
 
-        VolumeLine {
+        VolumeRow {
             label: "Input volume"
             node: root.source
             glyph: (root.source?.audio?.muted ?? false) ? Icons.microphoneOff : Icons.microphone
@@ -868,142 +315,97 @@ SettingsPage {
             showMeter: true
         }
 
-        // The one line that explains the bar above rather than describing a
-        // setting. It is here and not on the output, where a moving meter
-        // needs no caption -- music is playing and there it is. An input
-        // meter is read the other way round: you make a noise on purpose to
-        // find out whether the machine can hear it, and the instruction is
-        // the whole point of the control.
-        SectionNote {
-            bottomPadding: 4
-
+        // Here and not on the output, where a moving meter needs no caption --
+        // music is playing and there it is. An input meter is read the other way
+        // round: you make a noise on purpose to find out whether the machine can
+        // hear it, and the instruction is the whole point of the control.
+        Note {
             text: "Say something — the bar moves if the microphone is hearing it."
-            font.pointSize: Theme.fontSize - 2
         }
 
-        Item {
-            width: parent.width
-            implicitHeight: 9
+        Divider {}
 
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width - Theme.groupPadding * 2
-                height: 1
-                color: Theme.outlineVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        SectionNote {
+        Note {
             visible: root.sources.length === 0
 
             text: "No input devices."
         }
 
-        // Uncapped, like the outputs above and for the same reason.
-        Column {
-            id: sourceList
+        Repeat {
+            model: root.sources
 
-            width: parent.width
-            spacing: 2
+            ListRow {
+                id: input
 
-            Repeater {
-                model: root.sources
+                required property var modelData
 
-                delegate: ListRow {
-                    required property var modelData
+                label: input.modelData?.description ?? ""
+                glyph: Icons.microphone
+                selected: input.modelData === root.source
 
-                    // `name` and not `label`, and `description` and not
-                    // `nickname`: see the outputs above, where both are
-                    // written out.
-                    name: modelData?.description ?? ""
-                    glyph: Icons.microphone
-                    selected: modelData === root.source
+                mark: "default"
+                hoverMark: "use"
+                markGlyph: (input.modelData?.audio?.muted ?? false) ? Icons.volumeMuted : ""
 
-                    mark: "default"
-                    hoverMark: "use"
-                    markGlyph: (modelData?.audio?.muted ?? false) ? Icons.volumeMuted : ""
-
-                    onChosen: Pipewire.preferredDefaultAudioSource = modelData
-                }
+                onChosen: Pipewire.preferredDefaultAudioSource = input.modelData
             }
         }
     }
 
     // ---------------- Push to talk ----------------
-    //
-    // A LOADER AND NOT `visible: Compositor.can(...)`, and the difference is
-    // the search field. SettingsSearch walks the page's object tree looking
-    // for anything with a label, and it does not test visibility -- it cannot,
-    // because every page that is not the current one is already invisible and
-    // testing would find nothing at all. So a hidden section is still a found
-    // section, and on niri typing "push to talk" would offer a row that is not
-    // on the page. A Loader that is not active has no children to walk.
-    Loader {
-        width: parent.width
-        active: Compositor.can("pushToTalk")
-        // Or the Column counts it as a row and leaves the section's spacing
-        // behind on a compositor that never draws the section.
-        visible: active
+    Section {
+        visible: Compositor.can("pushToTalk")
+        glyph: Icons.microphone
+        title: "Push to talk"
 
-        sourceComponent: SettingsSection {
-            width: parent.width
-            glyph: Icons.microphone
-            title: "Push to talk"
+        ToggleRow {
+            glyph: Config.pushToTalk ? Icons.microphoneOff : Icons.microphone
+            label: "Hold a key to talk"
+            checked: Config.pushToTalk
+            // Through the tweak store, which writes the compositor binds
+            // and reloads them. The switch does not touch the microphone
+            // itself -- Microphone.qml watches this value and closes it.
+            onToggled: value => Config.setTweak("ptt", value ? "1" : "0")
+        }
 
-            ToggleRow {
-                glyph: Config.pushToTalk ? Icons.microphoneOff : Icons.microphone
-                label: "Hold a key to talk"
-                checked: Config.pushToTalk
-                // Through the tweak store, which writes the compositor binds
-                // and reloads them. The switch does not touch the microphone
-                // itself -- Microphone.qml watches this value and closes it.
-                onToggled: value => Config.setTweak("ptt", value ? "1" : "0")
-            }
+        // A modifier is refused: the bind is written with ignore_mods, so a bind
+        // ON one would ask the compositor to match what it was told to ignore.
+        KeyRow {
+            id: talkKey
 
-            KeyPickerRow {
-                glyph: Icons.keyboard
-                label: "Push-to-talk key"
-                keyName: Config.pushToTalkKey
-                onPicked: keysym => Config.setTweak("ptt-key", keysym)
-            }
+            glyph: Icons.keyboard
+            label: "Push-to-talk key"
+            keyName: Config.pushToTalkKey
+            onPicked: keysym => Config.setTweak("ptt-key", keysym)
         }
     }
 
     // ---------------- Playing ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.music
         title: "Playing"
 
-        SectionNote {
+        Note {
             visible: root.playing.length === 0
-
-            topPadding: 4
 
             text: "Nothing is playing."
         }
 
-        Column {
-            width: parent.width
-            spacing: 2
+        Repeat {
+            model: root.playing
 
-            Repeater {
-                model: root.playing
+            VolumeRow {
+                id: player
 
-                delegate: StreamRow {
-                    required property var modelData
+                required property var modelData
 
-                    node: modelData
-                    label: root.streamName(modelData)
-                    route: root.peerLabel(modelData)
-                    routePrefix: "to"
-                    glyph: Icons.volumeHigh
-                    mutedGlyph: Icons.volumeMuted
-                }
+                stream: true
+                node: player.modelData
+                label: root.streamName(player.modelData)
+                route: root.peerLabel(player.modelData)
+                routePrefix: "to"
+                glyph: Icons.volumeHigh
+                mutedGlyph: Icons.volumeMuted
             }
         }
     }
@@ -1017,43 +419,37 @@ SettingsPage {
     // desktop should be able to answer in one place. Every row names the
     // device it is capturing from, so a stream reading the speakers is
     // visibly not a stream reading the microphone.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.record
         title: "Recording"
 
-        SectionNote {
+        Note {
             visible: root.recording.length === 0
-
-            topPadding: 4
 
             text: "Nothing is recording."
         }
 
-        Column {
-            width: parent.width
-            spacing: 2
+        Repeat {
+            model: root.recording
 
-            Repeater {
-                model: root.recording
+            VolumeRow {
+                id: recorder
 
-                delegate: StreamRow {
-                    required property var modelData
+                required property var modelData
 
-                    node: modelData
-                    label: root.streamName(modelData)
-                    route: root.peerLabel(modelData)
-                    routePrefix: "from"
-                    glyph: Icons.microphone
-                    mutedGlyph: Icons.microphoneOff
-                }
+                stream: true
+                node: recorder.modelData
+                label: root.streamName(recorder.modelData)
+                route: root.peerLabel(recorder.modelData)
+                routePrefix: "from"
+                glyph: Icons.microphone
+                mutedGlyph: Icons.microphoneOff
             }
         }
     }
 
     // ---------------- What lives elsewhere ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.tune
         title: "Beyond this page"
 

@@ -659,7 +659,7 @@ silence one step earlier, and the person it happens to is whoever just dropped a
 theme in and came to the settings window to find out why nothing changed.
 
 Set `theme` to `tokyo` — in the settings window, or in `config.json` — and the
-shell draws the copy. The seven surfaces are torn down and rebuilt out of the
+shell draws the copy. The eight surfaces are torn down and rebuilt out of the
 new directory with no config reload, and what a swap looks like on screen is
 about an eighth of a second in which the shell is simply absent, waiting on the
 new layer surfaces to be configured and painted. Nothing crossfades, and that is

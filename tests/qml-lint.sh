@@ -356,11 +356,14 @@ declare -A BASELINE=(
     # and a budget covering those three would hide the next one anywhere else.
     #
     # --- the shell tree, themes excluded: 115 warnings -----------------------
-    [shell:unqualified]=114
+    [shell:unqualified]=14
     [shell:signal-handler-parameters]=0
     [shell:unresolved-type]=4
     [shell:uncreatable-type]=3
-    [shell:missing-property]=27
+    # 29 and not 27 since the settings pages became a model: typed as they are now,
+    # two more reads of an ObjectModel's `values` are visible to the linter, which
+    # does not know the property. A hundred [unqualified] went the other way.
+    [shell:missing-property]=29
     [shell:incompatible-type]=1
     [shell:redundant-optional-chaining]=7
     [shell:unused-imports]=0
@@ -454,7 +457,7 @@ declare -A BASELINE=(
     # a block does not help. That was MEASURED after the comment at the site
     # claimed it did: both forms produce the same two warnings at the same
     # line, because what cannot be resolved is `margins` itself.
-    [windows:unqualified]=48
+    [windows:unqualified]=47
 
     # FOUR READS THROUGH THE PICKER LOADER, all of them launcher/Launcher.qml
     # calling `move()` and `activate()` on a `Loader.item` typed QObject. The

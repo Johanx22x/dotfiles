@@ -1,5 +1,5 @@
 // One monitor, as a card: nine facts about it, a line, and the three things
-// that can be changed about it -- then the row of actions, and the banner that
+// that can be changed about it -- then the row of actions, and the question that
 // replaces them while a change is waiting to be confirmed.
 //
 // EVERYTHING ABOVE THE LINE IS WHAT IS, EVERYTHING BELOW IT IS WHAT WOULD BE,
@@ -9,28 +9,21 @@
 // compositor only when Apply is pressed and reaches the disk only when Keep is.
 //
 // IT OWNS NO STATE, deliberately. Every property here is readonly and derived,
-// because the Repeater above it replaces `source.monitors` whole on every
-// re-read and destroys every card with it -- anything a card held would be
-// gone the moment the page re-read the compositor, which is the very thing
-// pressing Apply causes. See DisplayDraft.qml, which is where a half-made
-// choice actually lives.
+// because a card goes away with its monitor: anything it held would be lost to a
+// cable pulled halfway through a choice. See DisplayDraft.qml, which is where a
+// half-made choice actually lives.
 
 import QtQuick
 import qs
-import qs.components
-// SettingsSection lives two directories UP, and QML's implicit import covers a
-// file's own directory only.
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsSection {
+Section {
     id: root
 
-    // The monitor this card is about. The Repeater hands it its modelData.
+    // The monitor this card is about. The page hands it one per monitor.
     required property var mon
 
-    // The readings and the draft, both of which outlive this card: `monitors`
-    // is replaced whole on every re-read and every card in the Repeater is
-    // destroyed with it.
+    // The readings and the draft, both of which outlive this card.
     required property MonitorSource source
     required property DisplayDraft draft
 
@@ -108,7 +101,7 @@ SettingsSection {
     Reading {
         label: "Focus"
         value: root.mon.focused ? "has the keyboard" : "—"
-        tone: root.mon.focused ? Theme.primary : Theme.textOnSurfaceVariant
+        tone: root.mon.focused ? "good" : "muted"
     }
 
     // WHERE THE SHELL LIVES, and it distinguishes chosen from worked
@@ -120,7 +113,7 @@ SettingsSection {
     Reading {
         label: "Main monitor"
         value: root.isMain ? (root.mainIsChosen ? "yes — chosen" : "yes — picked automatically") : "—"
-        tone: root.isMain ? Theme.primary : Theme.textOnSurfaceVariant
+        tone: root.isMain ? "good" : "muted"
     }
 
     // WHAT IS ON DISK, and it is a seventh fact about this monitor
@@ -137,19 +130,8 @@ SettingsSection {
         value: root.saved ? Monitors.savedLabel(root.saved) : ""
     }
 
-    // Separates the facts above from the draft below, because they
-    // look alike and mean opposite things: everything over this line
-    // is what IS, everything under it is what WOULD BE.
-    Rectangle {
-        width: parent.width - Theme.groupPadding * 2
-        x: Theme.groupPadding
-        height: 1
-        color: Theme.outlineVariant
-
-        Behavior on color {
-            ColorAnimation { duration: Theme.recolorDuration }
-        }
-    }
+    // Everything over this line is what IS, everything under it is what WOULD BE.
+    Divider {}
 
     // ---------------- What it would be ----------------
     CycleRow {
@@ -187,82 +169,27 @@ SettingsSection {
         }
     }
 
-    // Rotation is a segmented control and not a cycle, because it has
-    // four options that everyone already knows the names of and no
-    // order worth stepping through -- going from 0° to 270° should be
-    // one click, not three.
-    Rectangle {
-        width: parent.width
-        implicitHeight: Theme.groupHeight
-        radius: Theme.groupRadius
-        color: "transparent"
+    // Rotation is a choice and not a cycle, because it has four options that
+    // everyone already knows the names of and no order worth stepping through --
+    // going from 0° to 270° should be one click, not three.
+    ChoiceRow {
+        glyph: Icons.screenRotation
+        label: "Rotation"
+        enabled: !root.locked
 
-        opacity: root.locked ? 0.4 : 1
+        // 4-7 (the flipped ones) are absent on purpose: nothing on this desk
+        // wants a mirrored output. Nothing is selected when the live transform
+        // is one of them, which is honest: none of these four is what the
+        // monitor is doing.
+        options: [
+            { value: 0, label: "0°" },
+            { value: 1, label: "90°" },
+            { value: 2, label: "180°" },
+            { value: 3, label: "270°" }
+        ]
+        value: root.spec.transform
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.itemSpacing
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: Icons.screenRotation
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.iconSize
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Rotation"
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize
-                font.weight: Theme.fontWeight
-                color: Theme.textOnSurface
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        Row {
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
-
-            Repeater {
-                // The four rotations, as index and label. 4-7 (the
-                // flipped ones) are absent on purpose: nothing on this
-                // desk wants a mirrored output, and a segmented
-                // control with eight options is a list.
-                model: [
-                    { transform: 0, text: "0°" },
-                    { transform: 1, text: "90°" },
-                    { transform: 2, text: "180°" },
-                    { transform: 3, text: "270°" }
-                ]
-
-                Chip {
-                    required property var modelData
-
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: modelData.text
-                    // Nothing is selected when the live transform is a
-                    // flipped one, which is honest: none of these four
-                    // is what the monitor is doing.
-                    filled: root.spec.transform === modelData.transform
-                    enabled: !root.locked
-                    onActivated: root.draft.setDraft(root.mon, { transform: modelData.transform })
-                }
-            }
-        }
+        onChosen: value => root.draft.setDraft(root.mon, { transform: value })
     }
 
     // ONLY WHEN IT IS ABOUT TO HAPPEN. See the header: Screens.qml
@@ -270,107 +197,113 @@ SettingsSection {
     // big monitor on its side moves the whole shell to the other one.
     // A permanent note saying so would be skipped by the third visit;
     // this one appears exactly when the draft would cause it.
-    SectionNote {
+    Note {
         visible: (root.spec.transform === 1 || root.spec.transform === 3)
             && (root.mon.transform ?? 0) !== 1 && (root.mon.transform ?? 0) !== 3
 
         text: "Portrait makes this screen taller than it is wide. "
             + "The bar, the launcher and the notifications go to the largest landscape screen, "
             + "so they will move to the other monitor."
-        color: Theme.warning
+        tone: "warning"
     }
 
     // ---------------- Actions ----------------
-    Item {
-        width: parent.width
-        implicitHeight: Theme.groupHeight
+    ButtonsRow {
         visible: !root.pending
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.itemSpacing
+        buttons: {
+            const copied = root.draft.copiedFor === root.mon.name;
+            const out = [
+                {
+                    id: "apply",
+                    text: "Apply",
+                    glyph: Icons.monitor,
+                    filled: true,
+                    enabled: root.dirty && !root.locked
+                },
+                {
+                    id: "discard",
+                    text: "Discard",
+                    glyph: Icons.close,
+                    enabled: root.dirty && !root.locked
+                }
+            ];
 
-            Chip {
-                anchors.verticalCenter: parent.verticalCenter
-                label: "Apply"
-                glyph: Icons.monitor
-                filled: true
-                enabled: root.dirty && !root.locked
-                onActivated: root.draft.commit(root.mon)
-            }
-
-            Chip {
-                anchors.verticalCenter: parent.verticalCenter
-                label: "Discard"
-                glyph: Icons.close
-                enabled: root.dirty && !root.locked
-                onActivated: root.draft.clearDraft(root.mon.name)
-            }
-
-            // STILL HERE NOW THAT KEEPING WORKS, and it is not the
-            // leftover of the days when it was the only way to make a
-            // change last. The two destinations are different files
-            // with different owners: Keep writes the generated file, and
-            // this puts the same block on the clipboard for the
-            // hand-written one, which is in git. Promoting a value from
-            // the first to the second is a thing to want, and it is not
-            // a thing a settings window should do by itself -- see the
-            // header.
+            // Keep writes the generated file; this puts the same block on the
+            // clipboard for the hand-written one, which is in git. Promoting a
+            // value from the first to the second is a thing to want, and it is
+            // not a thing a settings window should do by itself -- see the
+            // page's header.
             //
-            // NOT gated on `dirty`, unlike the two above: copying the
-            // block for a monitor exactly as it is now is the whole
-            // point on the day you want to write the current setup
-            // into the tracked config without changing anything first.
+            // NOT gated on `dirty`, unlike the two above: copying the block for
+            // a monitor exactly as it is now is the whole point on the day you
+            // want to write the current setup into the tracked config without
+            // changing anything first.
             //
-            // HIDDEN WHERE THERE IS NOWHERE TO PASTE IT. Under niri the
-            // generated file is the ONLY declaration of an output, so
-            // this block would have no destination -- and the one place
-            // somebody would try, config.kdl, is the place that shadows
-            // the generated file and kills this page. A chip that hands
-            // you a footgun is worse than no chip.
-            Chip {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: Compositor.can("monitorConfigCopy")
-                label: root.draft.copiedFor === root.mon.name ? "Copied" : "Copy config"
-                glyph: root.draft.copiedFor === root.mon.name ? Icons.check : Icons.clipboard
-                onActivated: root.draft.copyConfig(root.mon)
-            }
+            // LEFT OUT WHERE THERE IS NOWHERE TO PASTE IT. Under niri the
+            // generated file is the ONLY declaration of an output, so this block
+            // would have no destination -- and the one place somebody would try,
+            // config.kdl, is the place that shadows the generated file and kills
+            // this page.
+            if (Compositor.can("monitorConfigCopy"))
+                out.push({
+                    id: "copy",
+                    text: copied ? "Copied" : "Copy config",
+                    glyph: copied ? Icons.check : Icons.clipboard
+                });
 
-            // Moving the shell here, or letting the rule pick again.
-            // Hidden on a single-monitor machine: with one screen it is
-            // already the main one and the chip could only re-state
-            // that.
+            // Moving the shell here, or letting the rule pick again. Left out on
+            // a single-monitor machine: with one screen it is already the main
+            // one.
             //
-            // NOT LOCKED BY `root.locked`, unlike the mode controls
-            // next to it. That lock is about provisional changes a
-            // countdown is about to undo, and this is not one of them:
-            // nothing here can leave a screen black, so there is
-            // nothing to confirm and nothing to revert.
-            Chip {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: Screens.all.length > 1
-                label: root.mainIsChosen ? "Unset main" : "Make main"
-                glyph: root.mainIsChosen ? Icons.restore : Icons.monitor
-                enabled: !root.source.settingMain && (root.mainIsChosen || !root.isMain || Config.mainMonitor !== "")
-                onActivated: root.mainIsChosen ? root.source.clearMain(root.mon) : root.source.makeMain(root.mon)
-            }
+            // NOT LOCKED BY `root.locked`, unlike the mode controls. That lock is
+            // about provisional changes a countdown is about to undo, and nothing
+            // here can leave a screen black, so there is nothing to confirm and
+            // nothing to revert.
+            if (Screens.all.length > 1)
+                out.push({
+                    id: "main",
+                    text: root.mainIsChosen ? "Unset main" : "Make main",
+                    glyph: root.mainIsChosen ? Icons.restore : Icons.monitor,
+                    enabled: !root.source.settingMain
+                        && (root.mainIsChosen || !root.isMain || Config.mainMonitor !== "")
+                });
 
-            // HIDDEN AND NOT DIMMED, which is the one place this page
-            // departs from the rule written on Chip. A disabled chip
-            // says "not now"; this one would be saying "not until you
-            // save something", which on a machine that never has is a
-            // dead button beside three live ones forever. It is last in
-            // the row, so its coming and going moves nothing that was
-            // already there.
-            Chip {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.saved !== null
-                label: "Forget saved"
-                glyph: Icons.restore
-                enabled: !root.locked && !root.source.forgetting
-                onActivated: root.source.forget(root.mon)
+            // LEFT OUT AND NOT DIMMED: a disabled button says "not now", and this
+            // one would be saying "not until you save something", which on a
+            // machine that never has is a dead button forever. It is last, so its
+            // coming and going moves nothing that was already there.
+            if (root.saved !== null)
+                out.push({
+                    id: "forget",
+                    text: "Forget saved",
+                    glyph: Icons.restore,
+                    enabled: !root.locked && !root.source.forgetting
+                });
+
+            return out;
+        }
+
+        onPressed: id => {
+            switch (id) {
+            case "apply":
+                root.draft.commit(root.mon);
+                break;
+            case "discard":
+                root.draft.clearDraft(root.mon.name);
+                break;
+            case "copy":
+                root.draft.copyConfig(root.mon);
+                break;
+            case "main":
+                if (root.mainIsChosen)
+                    root.source.clearMain(root.mon);
+                else
+                    root.source.makeMain(root.mon);
+                break;
+            case "forget":
+                root.source.forget(root.mon);
+                break;
             }
         }
     }
@@ -380,11 +313,11 @@ SettingsSection {
     // as it was pressed -- so anything worth printing here is about the
     // compositor half, which is the half that may be waiting on a
     // reload.
-    SectionNote {
+    Note {
         visible: root.source.mainNoticeFor === root.mon.name && root.source.mainNotice !== ""
 
         text: root.source.mainNotice
-        color: Theme.warning
+        tone: "warning"
     }
 
     // THE SCRIPT'S OWN WORDS, printed verbatim under the monitor they
@@ -393,30 +326,25 @@ SettingsSection {
     // disagree -- and what settles them is not the same on both flavors.
     // Shown rather than paraphrased so there is one copy of that
     // sentence, in the script that knows it.
-    SectionNote {
+    Note {
         visible: root.source.forgetNoticeFor === root.mon.name && root.source.forgetNotice !== ""
 
         text: root.source.forgetNotice
-        // Amber and not the ordinary muted grey, for the same reason
-        // the portrait note is: this is not an error, it is a state
-        // that ends when you do the thing it asks.
-        color: Theme.warning
+        // Not an error, but a state that ends when you do the thing it asks.
+        tone: "warning"
     }
 
     // ---------------- The way back ----------------
     //
-    // WHY NOT ConfirmButton, what the amber means, and why the clock that
-    // counts these seconds is in DisplayDraft.qml rather than anywhere near
-    // the thing that draws them: all three are in
-    // PendingBanner.qml, which is where that reasoning went when the drawing
-    // crossed the seam.
+    // SILENCE UNDOES. The dangerous thing has ALREADY happened by the time this
+    // appears: the mode is live, and what the click buys is permission to keep
+    // it and to write it down.
     //
-    // THE SECONDS ARE A READING, exactly as they were: this asks for a number
-    // and never counts one. The revert timer is DisplayDraft's, bound to the
-    // pending state and not to this row's `visible`, because the case it
-    // exists for is the one where the screen went black and nobody is looking
-    // at this page at all.
-    PendingBanner {
+    // THE SECONDS ARE A READING. The revert timer is DisplayDraft's, bound to the
+    // pending state and not to this being visible, because the case it exists for
+    // is the one where the screen went black and nobody is looking at this page
+    // at all.
+    PendingRow {
         visible: root.pending
 
         question: "Keep this display setting?"

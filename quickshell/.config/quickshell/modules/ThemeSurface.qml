@@ -162,7 +162,8 @@ Loader {
             return;
         }
 
-        root.setSource(root.surfaceUrl, {
+        // Null for a surface that is an ordinary window and has no screen of its own.
+        root.setSource(root.surfaceUrl, root.modelData === null ? ({}) : {
             modelData: root.modelData
         });
     }

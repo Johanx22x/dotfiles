@@ -22,18 +22,15 @@
 // honest if the way round it is one click away. BluetoothPage answers its own
 // missing third the same way, with bluetoothctl.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Networking
 import QtQuick
 import qs
-import qs.components
-// SettingsPage lives one directory UP, and QML's implicit import covers a
-// file's own directory only -- without this line the root element below is an
-// unknown type and the page fails to load. The other three imports are the
-// shell-wide ones every file here takes.
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Network"
@@ -69,25 +66,11 @@ SettingsPage {
 
     // ---------------- The scanner ----------------
     //
-    // THE PAGE BEING ON SCREEN, AND THAT IS THE WHOLE TRAP. The settings window
-    // builds every page at startup and keeps them all alive, showing one at a
-    // time. So a page that is not on screen is still fully constructed, still
-    // has its bindings live, and would happily leave the radio scanning
-    // forever if this were tied to anything else.
+    // ONLY WHILE THE PAGE IS ON SCREEN. The page exists, with its bindings live,
+    // from the first time the settings are opened until the shell ends, so tied
+    // to anything else this would leave the radio scanning for ever.
     //
-    // `Component.onCompleted` is therefore wrong (it fires once, for a page
-    // nobody is looking at), and so is the window being open on its own:
-    // twelve other pages are open too.
-    //
-    // AND `root.visible` IS NOT ENOUGH EITHER, WHICH IS WHAT THIS SAID UNTIL
-    // NOW. It answers "is this the selected page", not "is anyone looking":
-    // hiding a window does not make its content item invisible in Qt, so the
-    // selected page stayed visible=true with the settings window shut and this
-    // scanner ran until the shell was restarted. `root.onScreen` is that flag
-    // AND the window being open -- see SettingsPage.qml, which carries the
-    // measurement that made this obvious on the sound page.
-    //
-    // A Binding and not an onVisibleChanged handler: the adapter can appear
+    // A Binding and not an onOnScreenChanged handler: the adapter can appear
     // AFTER the page is built -- a USB dongle, or NetworkManager still coming
     // up at login -- and a handler that already fired would never notice.
     // A binding re-evaluates when wifiDevice stops being null.
@@ -99,23 +82,21 @@ SettingsPage {
 
     // ---------------- Password state, held HERE and not in the row ----------------
     //
-    // BY NETWORK NAME, AT PAGE LEVEL. The list is a Repeater over the computed
-    // array above, and that array is rebuilt whenever any network's connected,
-    // known or name changes -- which destroys every delegate and everything
-    // living inside one. A half-typed password held in the row would vanish
-    // because some unrelated network across the street finished associating.
+    // BY NETWORK NAME, AT PAGE LEVEL. A row only lives as long as its network is
+    // in the scan, and a distant one drops out of a sample and comes back in the
+    // next: a half-typed password held in the row would go with it.
     //
-    // Keyed by name rather than by index for the same reason: the index of a
-    // row is not stable across a re-sort, and the name is what the user is
-    // looking at. The key is only as unique as the SSID -- if the backend ever
-    // hands back two entries with the same name, both rows would open at once.
-    // Not seen here, and not worth a synthetic id until it is.
+    // The key is only as unique as the SSID -- if the backend ever hands back two
+    // entries with the same name, both rows would open at once. Not seen here, and
+    // not worth a synthetic id until it is.
+    //
+    // THE DRAFT IS DROPPED THE MOMENT IT IS NOT BEING TYPED: on joining, on
+    // Escape, and on leaving the page. It is never written anywhere.
     property string pskFor: ""
     property string pskDraft: ""
 
     // The failure line, same reasoning: connectionFailed arrives on the
-    // network object some seconds after the click, by which time the delegate
-    // that was clicked may be a different instance.
+    // network object some seconds after the click.
     property string failedFor: ""
     property string failedText: ""
 
@@ -129,6 +110,51 @@ SettingsPage {
     function closePsk(): void {
         root.pskFor = "";
         root.pskDraft = "";
+    }
+
+    onOnScreenChanged: {
+        if (!root.onScreen)
+            root.closePsk();
+    }
+
+    // What choosing a row does, which depends on what the network is.
+    function choose(network: var, asking: bool): void {
+        if (!network)
+            return;
+
+        if (network.connected) {
+            network.disconnect();
+            return;
+        }
+
+        const security = network.security ?? WifiSecurityType.Unknown;
+
+        // Already saved: NetworkManager has the secret, so this never needs to
+        // ask for it -- including for enterprise ones, which is why this test
+        // comes before the EAP one.
+        if (network.known) {
+            network.connect();
+            return;
+        }
+
+        // A profile, not a password. See the header: NMSettings cannot be built
+        // from QML, so this is handed to the tool that can.
+        if (root.isEnterprise(security)) {
+            Quickshell.execDetached(["nm-connection-editor"]);
+            return;
+        }
+
+        if (!root.needsPassword(security)) {
+            network.connect();
+            return;
+        }
+
+        // A second click on an open field closes it, so the row is its own way
+        // out of the state it just entered.
+        if (asking)
+            root.closePsk();
+        else
+            root.openPsk(network.name);
     }
 
     // ---------------- What a security type means for us ----------------
@@ -198,8 +224,7 @@ SettingsPage {
     }
 
     // ---------------- Radio ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Wi-Fi"
 
         ToggleRow {
@@ -207,10 +232,9 @@ SettingsPage {
             label: "Wi-Fi"
             checked: Networking.wifiEnabled
             // wifiHardwareEnabled is the physical kill switch. With it off the
-            // soft switch cannot be turned on at all, so the row goes dim and
-            // stops accepting clicks rather than taking one that would do
-            // nothing -- and the line below says why, because a control that
-            // is greyed out with no explanation reads as a bug.
+            // soft switch cannot be turned on at all, so the row is disabled
+            // rather than taking a click that would do nothing -- and the line
+            // below says why.
             enabled: Networking.wifiHardwareEnabled
             onToggled: value => Networking.wifiEnabled = value
         }
@@ -218,30 +242,27 @@ SettingsPage {
         // Only there when it is true, which is almost never. A permanent
         // caption explaining a condition that does not apply is noise the eye
         // learns to skip, and then misses on the day it matters.
-        SectionNote {
+        Note {
             visible: !Networking.wifiHardwareEnabled
-
+            tone: "warning"
             text: "The wireless adapter is switched off in hardware. "
                 + "A key on the keyboard or a switch on the machine has to turn it back on."
-            color: Theme.warning
         }
     }
 
     // ---------------- Networks ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Networks"
 
-        // The one line the card shows when it has no rows to show. Each case
+        // The one line there is when there are no rows. Each case
         // is a different thing to do about it, which is why it is not a single
         // "nothing here": the radio being off is fixed by the switch above,
         // a missing adapter is not fixable from this window at all, and an
         // empty list with the scanner running just means waiting a second.
-        SectionNote {
-            visible: text !== ""
+        Note {
+            id: state
 
-            topPadding: 4
-
+            visible: state.text !== ""
             text: {
                 if (!root.wifiDevice)
                     return "No wireless adapter found.";
@@ -253,587 +274,131 @@ SettingsPage {
             }
         }
 
-        // A CEILING ON THE LIST, and the same argument the island's version
-        // makes: the number of rows is decided by however many access points
-        // the air happens to be carrying, so a card that grows to fit them is
-        // a card whose height is set by the neighbours. Here it also decides
-        // the height of the window, which would then change size on the way
-        // to the network page.
-        //
-        // 200 is about five rows, which is enough to see the top of the list
-        // -- where the connected and the saved ones already are -- without the
-        // section pushing anything else off the bottom of a 380px window.
-        ScrollList {
-            id: list
+        // Capped: how many rows there are is decided by the neighbours.
+        Group {
+            long: true
 
-            width: parent.width
-            height: Math.min(entries.implicitHeight, 200)
+            // The networks are live objects, so no key: the same one keeps its
+            // rows through a re-sort, and with them the field being typed in.
+            Repeat {
+                model: Networking.wifiEnabled ? root.networks : []
 
-            // No `visible: height > 0` here, and the reason is that it buys
-            // nothing rather than that it would break. This height comes from
-            // the Column inside, which is the shape the line is safe on -- see
-            // the header of components/ScrollList.qml for where it is not. An
-            // empty Flickable is already zero pixels tall, so the line would
-            // add a binding and take nothing away.
-            contentHeight: entries.implicitHeight
+                Group {
+                    id: entry
 
-            // A Repeater IN a Flickable, not a ListView, and that is a
-            // deliberate trade. ListView recycles delegates as they scroll,
-            // which is right for a thousand rows and wrong for a row that
-            // holds a password field: the field would be handed to a different
-            // network on the way past. A Repeater builds every row and keeps
-            // it. There are never more than a couple of dozen networks in
-            // range, so the thing ListView buys does not apply here.
-            Column {
-                id: entries
+                    required property var modelData
 
-                width: list.width
-                spacing: 2
+                    readonly property string name: entry.modelData?.name ?? ""
+                    readonly property int security: entry.modelData?.security ?? WifiSecurityType.Unknown
+                    readonly property bool known: entry.modelData?.known ?? false
+                    readonly property bool connected: entry.modelData?.connected ?? false
+                    readonly property bool enterprise: root.isEnterprise(entry.security)
+                    readonly property bool asking: root.pskFor !== "" && root.pskFor === entry.name
+                    readonly property bool failed: root.failedFor !== "" && root.failedFor === entry.name
 
-                Repeater {
-                    model: Networking.wifiEnabled ? root.networks : []
+                    // The failure arrives on the network object, not from the
+                    // call that started it: connect() and connectWithPsk()
+                    // return immediately and the verdict comes back seconds
+                    // later over D-Bus.
+                    readonly property Connections verdict: Connections {
+                        target: entry.modelData
 
-                    delegate: Rectangle {
-                        id: entry
-
-                        required property var modelData
-
-                        readonly property bool secured: root.needsPassword(entry.modelData?.security ?? WifiSecurityType.Unknown)
-                        readonly property bool enterprise: root.isEnterprise(entry.modelData?.security ?? WifiSecurityType.Unknown)
-                        readonly property bool asking: root.pskFor !== "" && root.pskFor === entry.modelData?.name
-                        readonly property bool failed: root.failedFor !== "" && root.failedFor === entry.modelData?.name
-
-                        width: entries.width
-                        implicitHeight: content.implicitHeight + 8
-
-                        // Pill while it is one line, and it stays a pill when
-                        // the password field opens underneath: the radius is
-                        // the row's own, so an expanded row reads as the same
-                        // object grown rather than as a different kind of
-                        // card that appeared.
-                        radius: Theme.groupRadius
-                        color: entryMouse.containsMouse || entry.asking ? Theme.surfaceContainerHigh : "transparent"
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animDuration }
+                        // A wrong password leaves the field open with what was
+                        // typed still in it: the correction is usually one
+                        // character.
+                        function onConnectionFailed(reason): void {
+                            root.failedFor = entry.name;
+                            root.failedText = root.failureText(reason);
                         }
 
-                        // The failure arrives on the network object, not from
-                        // the call that started it: connect() and
-                        // connectWithPsk() return immediately and the verdict
-                        // comes back seconds later over D-Bus. Written to the
-                        // page rather than to a local, for the reason at the
-                        // top of this file -- this delegate may not exist by
-                        // then.
-                        Connections {
-                            target: entry.modelData
+                        function onConnectedChanged(): void {
+                            if (entry.connected && entry.asking)
+                                root.closePsk();
+                        }
+                    }
 
-                            function onConnectionFailed(reason): void {
-                                root.failedFor = entry.modelData?.name ?? "";
-                                root.failedText = root.failureText(reason);
-                                // A wrong password leaves the field open with
-                                // what was typed still in it: the correction
-                                // is usually one character.
-                            }
+                    ListRow {
+                        glyph: root.strengthGlyph(entry.modelData?.signalStrength ?? 0)
+                        label: entry.name
+                        labelGlyph: root.needsPassword(entry.security) ? Icons.lock : ""
 
-                            function onConnectedChanged(): void {
-                                if (entry.modelData?.connected && entry.asking)
-                                    root.closePsk();
-                            }
+                        selected: entry.connected
+                        busy: entry.modelData?.stateChanging ?? false
+
+                        // NetworkManager's own name for the security type and
+                        // not a word chosen here: "WPA2 Enterprise" is what the
+                        // person who set the network up will recognise.
+                        detail: entry.enterprise && !entry.known
+                            ? WifiSecurityType.toString(entry.security)
+                                + " · needs a certificate. Opens the network editor."
+                            : ""
+
+                        // Says what a click will do rather than repeating what
+                        // the row already shows.
+                        mark: {
+                            if (entry.connected)
+                                return "connected";
+                            if (entry.modelData?.stateChanging)
+                                return "connecting…";
+                            if (entry.known)
+                                return "connect";
+                            if (entry.enterprise)
+                                return "set up";
+                            return entry.asking ? "" : "join";
                         }
 
-                        Column {
-                            id: content
-
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
-
-                            // ---------------- The row itself ----------------
-                            Item {
-                                id: body
-
-                                width: parent.width
-                                height: 32
-
-                                Text {
-                                    id: strength
-
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.groupPadding
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    text: root.strengthGlyph(entry.modelData?.signalStrength ?? 0)
-                                    font.family: Theme.fontFamily
-                                    font.pointSize: Theme.iconSize
-                                    // The accent marks the connected network
-                                    // and nothing else. Colouring this by
-                                    // signal strength as well -- red for weak,
-                                    // which is the obvious idea -- puts two
-                                    // meanings on one mark, and the arcs
-                                    // already say how strong it is.
-                                    color: entry.modelData?.connected ? Theme.primary : Theme.textOnSurfaceVariant
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.animDuration }
-                                    }
-                                }
-
-                                Row {
-                                    id: nameRow
-
-                                    anchors.left: strength.right
-                                    anchors.leftMargin: Theme.itemSpacing
-                                    anchors.right: actions.left
-                                    anchors.rightMargin: Theme.itemSpacing
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 6
-
-                                    Text {
-                                        id: nameText
-
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        // Bounded rather than left to elide
-                                        // against the row: a Row hands each
-                                        // child whatever width it asks for, so
-                                        // a long SSID would push the padlock
-                                        // out past the right edge instead of
-                                        // eliding. The lock's own width is
-                                        // subtracted only when it is showing,
-                                        // because an invisible child takes no
-                                        // space in a Row.
-                                        width: Math.min(implicitWidth, nameRow.width - (lockMark.visible ? lockMark.width + nameRow.spacing : 0))
-                                        elide: Text.ElideRight
-
-                                        text: entry.modelData?.name ?? ""
-                                        font.family: Theme.fontFamily
-                                        font.pointSize: Theme.fontSize
-                                        font.weight: entry.modelData?.connected ? Font.Bold : Theme.fontWeight
-                                        color: entry.modelData?.connected ? Theme.primary : Theme.textOnSurface
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.animDuration }
-                                        }
-                                    }
-
-                                    // A separate mark and not one of the
-                                    // font's wifi_strength_N_lock glyphs,
-                                    // which would say both things in one
-                                    // character. At 13pt the padlock tucked
-                                    // inside the arc is three pixels of
-                                    // shackle -- it survives on a cheat sheet
-                                    // and not on screen. Two marks, each
-                                    // legible.
-                                    Text {
-                                        id: lockMark
-
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        visible: entry.secured
-
-                                        text: Icons.lock
-                                        font.family: Theme.fontFamily
-                                        font.pointSize: Theme.fontSize - 2
-                                        color: Theme.outline
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.recolorDuration }
-                                        }
-                                    }
-                                }
-
-                                Row {
-                                    id: actions
-
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: Theme.groupPadding - 4
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 6
-
-                                    // Forget. Only on the rows that have a
-                                    // saved profile to throw away, and spelled
-                                    // out rather than given a glyph: it throws
-                                    // away a stored password, and every icon
-                                    // that could stand for that (a bin, a
-                                    // cross) is also the icon for "close
-                                    // this". A word cannot be misread.
-                                    Rectangle {
-                                        id: forgetChip
-
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        visible: entry.modelData?.known ?? false
-
-                                        implicitWidth: forgetLabel.implicitWidth + 16
-                                        implicitHeight: 22
-                                        radius: height / 2
-
-                                        color: forgetMouse.containsMouse ? Theme.critical : "transparent"
-                                        border.width: 1
-                                        border.color: forgetMouse.containsMouse ? Theme.critical : Theme.outlineVariant
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.animDuration }
-                                        }
-
-                                        Behavior on border.color {
-                                            ColorAnimation { duration: Theme.animDuration }
-                                        }
-
-                                        Text {
-                                            id: forgetLabel
-
-                                            anchors.centerIn: parent
-                                            text: "Forget"
-                                            font.family: Theme.fontFamily
-                                            font.pointSize: Theme.fontSize - 2
-                                            // Paired with the fill behind it,
-                                            // as M3 requires: on the critical
-                                            // red it has to be textOnCritical,
-                                            // never textOnSurface.
-                                            color: forgetMouse.containsMouse ? Theme.textOnCritical : Theme.textOnSurfaceVariant
-
-                                            Behavior on color {
-                                                ColorAnimation { duration: Theme.animDuration }
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            id: forgetMouse
-
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-
-                                            onClicked: {
-                                                if (entry.asking)
-                                                    root.closePsk();
-                                                if (entry.modelData)
-                                                    entry.modelData.forget();
-                                            }
-                                        }
-                                    }
-
-                                    // Says what a click will do rather than
-                                    // repeating what the row already shows --
-                                    // "secured" here would only restate the
-                                    // padlock two inches to the left.
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        text: {
-                                            if (entry.modelData?.connected)
-                                                return "connected";
-                                            if (entry.modelData?.stateChanging)
-                                                return "connecting…";
-                                            if (entry.modelData?.known)
-                                                return "connect";
-                                            if (entry.enterprise)
-                                                return "set up";
-                                            if (entry.asking)
-                                                return "";
-                                            return "join";
-                                        }
-
-                                        font.family: Theme.fontFamily
-                                        font.pointSize: Theme.fontSize - 2
-                                        color: Theme.outline
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.recolorDuration }
-                                        }
-                                    }
-                                }
-
-                                // Behind the chip above, exactly as the
-                                // island's list does it: reaching for Forget
-                                // must never also connect. z: -1 puts this
-                                // under every sibling, and none of the others
-                                // take a click.
-                                MouseArea {
-                                    id: entryMouse
-
-                                    anchors.fill: parent
-                                    z: -1
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-
-                                    onClicked: {
-                                        const net = entry.modelData;
-                                        if (!net)
-                                            return;
-
-                                        if (net.connected) {
-                                            net.disconnect();
-                                            return;
-                                        }
-
-                                        // Already saved: NetworkManager has
-                                        // the secret, so this never needs to
-                                        // ask for it -- including for
-                                        // enterprise ones, which is why this
-                                        // test comes before the EAP one.
-                                        if (net.known) {
-                                            net.connect();
-                                            return;
-                                        }
-
-                                        // A profile, not a password. See the
-                                        // header: NMSettings cannot be built
-                                        // from QML, so this is handed to the
-                                        // tool that can, rather than faked
-                                        // with a field that could not have
-                                        // finished the job.
-                                        if (entry.enterprise) {
-                                            Quickshell.execDetached(["nm-connection-editor"]);
-                                            return;
-                                        }
-
-                                        if (!entry.secured) {
-                                            net.connect();
-                                            return;
-                                        }
-
-                                        // A second click on an open field
-                                        // closes it, so the row is its own way
-                                        // out of the state it just entered.
-                                        if (entry.asking)
-                                            root.closePsk();
-                                        else
-                                            root.openPsk(net.name);
-                                    }
-                                }
-                            }
-
-                            // ---------------- Password ----------------
-                            //
-                            // ON THE ROW AND NOT IN A DIALOG. Which network is
-                            // being joined is the one thing that must not be
-                            // in doubt while typing a secret, and a modal
-                            // covering the list takes that away exactly when
-                            // it is needed.
-                            //
-                            // A bare TextInput in a pill drawn by hand. There
-                            // is no other password field in this shell, so
-                            // there is nothing to copy -- and the obvious
-                            // shortcut, Controls' TextField, is out for the
-                            // reason written above ToggleRow's switch: nothing
-                            // here imports QtQuick.Controls, and one widget
-                            // that does would arrive with its own palette and
-                            // its own metrics.
-                            Item {
-                                id: pskBox
-
-                                width: parent.width
-                                height: 32
-                                visible: entry.asking
-
-                                // The field is created with the row, long
-                                // before anyone asks for it, so focus has to
-                                // follow the row opening rather than the item
-                                // being built.
-                                onVisibleChanged: {
-                                    if (visible)
-                                        pskField.forceActiveFocus();
-                                }
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: Theme.groupPadding
-                                    anchors.rightMargin: Theme.groupPadding - 4
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    height: 28
-                                    radius: height / 2
-
-                                    // Its own surface, a step up from the row
-                                    // behind it: a field that is only outlined
-                                    // reads as a label with a box round it,
-                                    // and this one has to look like somewhere
-                                    // to type.
-                                    color: Theme.surfaceContainerHighest
-                                    border.width: 1
-                                    border.color: pskField.activeFocus ? Theme.primary : Theme.outlineVariant
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.recolorDuration }
-                                    }
-
-                                    Behavior on border.color {
-                                        ColorAnimation { duration: Theme.animDuration }
-                                    }
-
-                                    TextInput {
-                                        id: pskField
-
-                                        anchors.left: parent.left
-                                        anchors.right: enterHint.left
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 8
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        echoMode: TextInput.Password
-
-                                        // THE TEXT LIVES ON THE PAGE, and this
-                                        // binding is how it gets back here
-                                        // after a rebuild -- see the note at
-                                        // the top. Writing to pskDraft from
-                                        // onTextEdited does not break the
-                                        // binding above it: the binding
-                                        // re-evaluates to the value just
-                                        // written, so nothing loops and
-                                        // nothing is overwritten.
-                                        text: root.pskDraft
-                                        onTextEdited: {
-                                            root.pskDraft = text;
-                                            // Typing is the answer to "wrong
-                                            // password", so the complaint goes
-                                            // away as soon as it is being
-                                            // acted on.
-                                            root.failedFor = "";
-                                        }
-
-                                        // Keeps the field out of the input
-                                        // method's history and prediction, and
-                                        // off any autocapitalisation -- a
-                                        // capitalised first letter in a WPA
-                                        // key is a failure that looks like a
-                                        // wrong password.
-                                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-
-                                        font.family: Theme.fontFamily
-                                        font.pointSize: Theme.fontSize
-                                        color: Theme.textOnSurface
-                                        selectionColor: Theme.primary
-                                        selectedTextColor: Theme.textOnPrimary
-                                        selectByMouse: true
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.recolorDuration }
-                                        }
-
-                                        onAccepted: {
-                                            // An empty field is a stray Enter,
-                                            // not a request: connectWithPsk("")
-                                            // would fail with NoSecrets and be
-                                            // reported back as a wrong
-                                            // password, which is the one
-                                            // message it is not.
-                                            if (root.pskDraft === "" || !entry.modelData)
-                                                return;
-                                            entry.modelData.connectWithPsk(root.pskDraft);
-                                        }
-
-                                        // ESCAPE HAS TO BE SWALLOWED HERE.
-                                        // The settings window's FocusScope
-                                        // closes the whole window on Escape,
-                                        // and without accepting the event that
-                                        // is what cancelling a password field
-                                        // would do -- the window would
-                                        // disappear instead of the field.
-                                        Keys.onEscapePressed: event => {
-                                            root.closePsk();
-                                            event.accepted = true;
-                                        }
-
-                                        // TextInput has no placeholderText --
-                                        // that belongs to TextField, which is
-                                        // Controls. With echoMode Password an
-                                        // empty field shows literally nothing,
-                                        // so without this it is an empty pill
-                                        // that gives no sign of what it wants.
-                                        Text {
-                                            anchors.left: parent.left
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: pskField.text === ""
-
-                                            text: "Password"
-                                            font.family: Theme.fontFamily
-                                            font.pointSize: Theme.fontSize
-                                            color: Theme.outline
-
-                                            Behavior on color {
-                                                ColorAnimation { duration: Theme.recolorDuration }
-                                            }
-                                        }
-                                    }
-
-                                    // There is no button. The field is one
-                                    // line at the end of a click that already
-                                    // said what it was for, and a submit chip
-                                    // beside it would be a second target for
-                                    // the same decision -- so the key that
-                                    // does it is written where it will be
-                                    // read.
-                                    Text {
-                                        id: enterHint
-
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 12
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        text: "Enter to join · Esc to cancel"
-                                        font.family: Theme.fontFamily
-                                        font.pointSize: Theme.fontSize - 3
-                                        color: Theme.outline
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.recolorDuration }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // ---------------- Failure ----------------
-                            //
-                            // On the row that failed, in the colour reserved
-                            // for things that are wrong. Not a notification:
-                            // the answer to this line is to retype the field
-                            // directly above it, and a message that appears in
-                            // the corner of the screen moves the eye away from
-                            // the only thing that fixes it.
-                            Text {
-                                width: parent.width - Theme.groupPadding * 2
-                                x: Theme.groupPadding
-                                visible: entry.failed
-
-                                text: root.failedText
-                                wrapMode: Text.WordWrap
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize - 2
-                                color: Theme.critical
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.recolorDuration }
-                                }
-                            }
-
-                            // ---------------- Enterprise ----------------
-                            //
-                            // Says what it is using NetworkManager's own name
-                            // for the security type rather than a word chosen
-                            // here: "WPA2 Enterprise" is what the person who
-                            // set the network up will recognise, and it is one
-                            // less string that can drift out of step with the
-                            // backend.
-                            Text {
-                                width: parent.width - Theme.groupPadding * 2
-                                x: Theme.groupPadding
-                                visible: entry.enterprise && !(entry.modelData?.known ?? false)
-
-                                text: WifiSecurityType.toString(entry.modelData?.security ?? WifiSecurityType.Unknown)
-                                    + " · needs a certificate. Opens the network editor."
-                                wrapMode: Text.WordWrap
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize - 2
-                                color: Theme.textOnSurfaceVariant
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.recolorDuration }
-                                }
-                            }
+                        // Spelled out rather than given a glyph: it throws away a
+                        // stored password, and every icon that could stand for
+                        // that is also the icon for "close this".
+                        buttons: entry.known
+                            ? [{ id: "forget", text: "Forget", danger: true }] : []
+
+                        onChosen: root.choose(entry.modelData, entry.asking)
+                        onPressed: {
+                            if (entry.asking)
+                                root.closePsk();
+                            entry.modelData?.forget();
                         }
+                    }
+
+                    // UNDER ITS NETWORK AND NOT IN A DIALOG. Which network is
+                    // being joined is the one thing that must not be in doubt
+                    // while typing a secret.
+                    FieldRow {
+                        visible: entry.asking
+                        secret: true
+                        grabs: true
+                        placeholder: "Password"
+                        hint: "Enter to join · Esc to cancel"
+
+                        stored: entry.asking ? root.pskDraft : ""
+                        error: entry.failed ? root.failedText : ""
+                        retryable: true
+
+                        onEdited: text => {
+                            root.pskDraft = text;
+                            // Typing is the answer to "wrong password", so the
+                            // complaint goes away as soon as it is acted on.
+                            root.failedFor = "";
+                        }
+
+                        // An empty field is a stray Enter, not a request:
+                        // connectWithPsk("") would fail with NoSecrets and be
+                        // reported back as a wrong password.
+                        onCommitted: text => {
+                            if (text !== "")
+                                entry.modelData?.connectWithPsk(text);
+                        }
+
+                        onCancelled: root.closePsk()
+                    }
+
+                    // The same failure for a network with no field open, such as
+                    // a saved one.
+                    Note {
+                        visible: entry.failed && !entry.asking
+                        tone: "critical"
+                        text: root.failedText
                     }
                 }
             }

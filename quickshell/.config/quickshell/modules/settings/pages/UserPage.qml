@@ -22,10 +22,10 @@
 import Quickshell.Io
 import QtQuick
 import qs
-import qs.components
 import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "User"
@@ -37,8 +37,8 @@ SettingsPage {
     // a settings window is work done for no one.
     property string uptime: ""
 
-    onVisibleChanged: {
-        if (!root.visible)
+    onOnScreenChanged: {
+        if (!root.onScreen)
             return;
         root.uptime = SessionInfo.uptime();
         // Also catches a picture put there from a terminal while the window
@@ -63,8 +63,7 @@ SettingsPage {
         avatarAction.running = true;
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Account"
 
         InfoRow {
@@ -105,8 +104,7 @@ SettingsPage {
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "System"
 
         InfoRow {

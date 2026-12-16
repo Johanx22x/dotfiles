@@ -13,10 +13,9 @@ is, because the failure is per USE and not per theme.
 `themes/genesis/components/README.md` is explicit that there is no per-file
 fallback: `modules/Themes.qml` falls back to the shipped theme when a MANIFEST
 cannot be read, and nothing at all falls back when one FILE inside an otherwise
-usable theme is absent. A theme missing `components/ToggleRow.qml` gets a
-Loader in `Loader.Error` and one Quickshell warning naming the path, per row,
-per open -- and the settings window still opens, still scrolls, and draws
-twenty-eight rows of nothing where the rows were. The shell comes up.
+usable theme is absent. A theme missing a component gets a Loader in
+`Loader.Error` and one Quickshell warning naming the path, per use, and draws
+nothing where it was. The shell comes up.
 `tests/shell-load.sh` comes up green: it asserts on `ReferenceError`,
 `TypeError`, `Unable to assign`, `is not a type`, `Syntax error` and
 `Binding loop detected`, and a Loader that cannot find a file produces none of
@@ -67,9 +66,16 @@ THE FLOORS ARE ON THE DERIVATION AND NOT ON THE INTERFACE. Two greps that stop
 matching return nothing, and a check that requires nothing of every theme
 passes every theme -- in the same words it uses when it means it. So the counts
 below are a floor under the greps: they say "the derivation still works", not
-"the interface may not shrink". They sit well below today's 7 and 20 for that
+"the interface may not shrink". They sit well below today's numbers for that
 reason, and if a legitimate change ever takes the real number below one of
 them, the floor is what should move.
+
+AND EVERY KIND OF SETTINGS ROW, for the same reason in another place. The
+settings pages are a model with no drawing in it, and a theme picks a drawing by
+the row's `kind`. A kind a theme has never heard of is a row that is simply not
+there, so the list of them is read out of `modules/settings/model` and every
+theme's `settings/ItemDrawing.qml` has to name each one and have the file it
+names.
 
 AND THERE HAS TO BE MORE THAN ONE THEME. `tests/fixtures/theme-probe/` exists
 because a check that reads one theme's files and compares them against a list
@@ -149,7 +155,11 @@ MANIFEST = "manifest.json"
 # Floors on the two greps. See the header: these are not a budget on the
 # interface, they are an assertion that the derivation still finds it.
 MIN_SURFACES = 5
-MIN_COMPONENTS = 15
+MIN_COMPONENTS = 8
+
+# And one under the kinds of settings row, which are read out of the model.
+MIN_KINDS = 15
+MODEL_DIR = SHELL_DIR / "modules" / "settings" / "model"
 
 problems: list[str] = []
 
@@ -192,6 +202,19 @@ if len(components) < MIN_COMPONENTS:
                        f"found under {SHELL_DIR.name}, and this check needs at "
                        f"least {MIN_COMPONENTS}. Has the facade mechanism changed "
                        "shape?")
+
+# The kinds of settings row. `repeat` is how a page makes several of another kind
+# and never reaches a theme.
+kinds = sorted({
+    kind
+    for qml in MODEL_DIR.glob("*.qml")
+    for kind in re.findall(r'^\s*(?:readonly property string )?kind: "(\w+)"',
+                           qml.read_text(), re.MULTILINE)
+} - {"repeat"})
+if len(kinds) < MIN_KINDS:
+    fail("modules/settings/model",
+         f"found only {len(kinds)} kind(s) of settings row, and this check needs "
+         f"at least {MIN_KINDS}. Has the way a row names its kind changed?")
 
 print(f"theme-interface: the host asks a theme for {len(required)} file(s) -- "
       f"{len(surfaces)} surface(s), {len(components)} component(s)")
@@ -286,6 +309,19 @@ for theme in themes:
         fail(where, f"is missing {len(missing)} file(s) the host loads by path:\n"
                     + "\n".join(f"        {f}" for f in missing))
 
+    # Which file draws which kind, as the theme's own map says it.
+    drawing = theme / "settings" / "ItemDrawing.qml"
+    drawn = dict(re.findall(r'"(\w+)": "(\w+)"', drawing.read_text())) \
+        if drawing.is_file() else {}
+    for kind in kinds:
+        if kind not in drawn:
+            fail(where, f"settings/ItemDrawing.qml draws no {kind!r}, which is a "
+                        "kind of settings row. It would be missing from the window "
+                        "without a word.")
+        elif not (theme / "settings" / f"{drawn[kind]}.qml").is_file():
+            fail(where, f"settings/ItemDrawing.qml draws {kind!r} with "
+                        f"{drawn[kind]}.qml, which is not there.")
+
     manifest_path = theme / MANIFEST
     if not manifest_path.is_file():
         # Said separately from the list above because the consequence is
@@ -334,4 +370,5 @@ if problems:
         print(f"theme-interface: FAIL {problem}", file=sys.stderr)
     sys.exit(1)
 
-print("theme-interface: every theme implements every file the host loads by path")
+print("theme-interface: every theme implements every file the host loads by path, "
+      f"and draws all {len(kinds)} kinds of settings row")

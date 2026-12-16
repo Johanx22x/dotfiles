@@ -10,29 +10,20 @@ what was deliberately left out of the split:
 
 That sentence is now mostly false, and this file is what replaced it.
 
-**Twenty-nine components have a theme half**, which is every `.qml` in this
-directory:
+**These components have a theme half**, which is every `.qml` in this directory:
 
 ```
-ActionRow          BindRow            Chip               ChoiceRow
-ActionRow          BindRow            Chip               ChoiceRow
-CornerWedge        CycleRow           InfoRow            LevelMeter
-ListRow            MenuRow            MonitorTile        NotificationCard
-PendingBanner      Popout             Reading            ScrollBar
-SearchField        SettingsChrome     SettingsHeader     SettingsNavItem
-SettingsResult     SettingsSection    StepperButton      StepperRow
-StreamRow          ToggleRow          Tooltip            UserBlock
-VolumeSlider
+BindRow            Chip               CornerWedge        LevelMeter
+MenuRow            NotificationCard   Popout             ScrollBar
+SearchField        StepperButton      Tooltip            VolumeSlider
 ```
 
-**Four of those twenty-four are the display page's and are not shared widgets**
--- `CycleRow`, `MonitorTile`, `PendingBanner` and `Reading`. Their facades live
-under `modules/settings/pages/display/`, beside the page that instantiates
-them, because each one has one or two call sites on one page and a file under
-`components/` is a claim that the next page will want it too. The seam does not
-care: what makes a component themed is the sixteen lines and the file in here,
-not the address of the facade. `SettingsSection` was the first of these and its
-facade has been outside `components/` since the day it was split.
+**The rows of the settings window used to be here too and are not any more.** The
+settings are a model now and the theme draws the whole window out of
+`../settings/`, so there is no facade in front of a row: see
+`docs/adr/0004-the-core-draws-nothing-and-the-settings-are-a-model.md`. Where the
+text below still argues from `ToggleRow`, `SettingsSection` or another of them, the
+argument is the one the mechanism was built on and the file it names is gone.
 
 Count the files rather than trusting that number. It said nineteen and was
 already wrong when it was written: `ScrollBar` crossed the seam in
@@ -429,32 +420,11 @@ whole track and stops moving; that file says so in its own header. One
 property, two meanings, and the seam cannot tell them apart. Read what the
 facade does with the number before deciding what to put in it.
 
-### 3. Do not re-declare `label`, `title` or `glyph`
+### 3. Retired
 
-This one is the coordinator's finding and it is the sharpest trap in the file,
-because breaking it produces a settings window that works perfectly and a
-search that is wrong.
-
-`modules/settings/SettingsSearch.qml:70-98` builds the search index by walking
-the live object tree. It duck-types -- a row is anything with a non-empty
-string `label` (`:82`), a section is anything with a non-empty string `title`
-and no `label` (`:79`), and the glyph is `child.glyph ?? ""` (`:90`) -- and the
-recursion at `:96` is unconditional. **So it walks into the facade's Loader and
-into your theme item.** Two things follow:
-
-- **`label`, `title` and `glyph` stay on the facade.** A row whose label lived
-  only on the theme item would be unfindable, with no warning at load.
-- **Your root must not mirror them.** Read `row.label`; do not copy it into a
-  `property string label` of your own for convenience.
-
-Measured, on the real window, with the real search:
-
-| theme's `ToggleRow` root | search "Wi-Fi" | "Bluetooth" | "Warm the screen" |
-| --- | --- | --- | --- |
-| as shipped | 1 hit | 1 exact, 3 results | 1 hit |
-| plus `property string label: root.row.label` | **2 hits** | **2 exact, 6 results** | **2 hits** |
-
-Every row twice, in a window that otherwise looks correct.
+It forbade naming a property `label`, `title` or `glyph`, because the settings search
+walked what was on screen and would find a row twice. It reads the settings model
+now. The number is kept so that the others stay what the code calls them.
 
 ### 4. Read `row`; never write to it
 
@@ -804,8 +774,5 @@ it is invisible to the watcher until its import is there: that is how this
 very directory spent its first hours, silently unwatched, because it was
 created after the imports were written.
 
-**Nothing checks rule 3, rule 4 or rule 7.** A mirrored `label`, a write to
-`row`, a MouseArea on `InfoRow`: all three load, all three pass every test in
-`tests/`, and all three are wrong. `tests/wheel-and-click.py` is the shape of
-the answer if one of them ever ships -- a bench per component, driving the real
-thing and measuring what came out -- and none of them has earned one yet.
+**Rule 4 and the absences of rule 7 are checked by `tests/theme-seam.py`**, and the
+rest of rule 7 by nothing.

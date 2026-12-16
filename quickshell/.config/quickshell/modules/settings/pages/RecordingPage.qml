@@ -29,15 +29,16 @@
 // take effect -- see ReplayState.reapply(). That is said once, on the page, at
 // the top of the section it is true of, rather than on every row.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Services.Pipewire
 import QtQuick
 import qs
-import qs.components
-import qs.modules.settings
+import qs.modules.settings.model
 import qs.modules.recorder
 
-SettingsPage {
+Page {
     id: root
 
     title: "Recording"
@@ -103,8 +104,7 @@ SettingsPage {
     }
 
     // ---------------- Instant replay ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.replay
         title: "Instant replay"
 
@@ -125,14 +125,13 @@ SettingsPage {
         // shell in this session got there first, and one buffer per session is
         // the point -- see ReplayState.lockFile. It is said here because the
         // only other way to find out is to press Save and get nothing.
-        SectionNote {
+        Note {
             visible: ReplayState.heldElsewhere
 
             text: `Another shell on this session is keeping the buffer, so this `
                 + `one is not: two of them would be two encoders on the same `
                 + `screen. This one takes over on its own within a few seconds `
                 + `of the other closing.`
-            font.pointSize: Theme.fontSize - 2
         }
 
         // Four lengths and not a stepper: they are the four anybody picks, the
@@ -190,45 +189,38 @@ SettingsPage {
     // hiding a control is right and the same judgement the bar page makes: a
     // choice between one thing is not a choice, and the answer would be the
     // same whatever was pressed.
-    SettingsSection {
-        width: parent.width
+    Section {
         visible: Screens.all.length > 1
         glyph: Icons.monitor
         title: "Screen the buffer keeps"
 
-        // A LIST AND NOT SEGMENTS, unlike almost everything else here.
-        // ChoiceRow's own note puts its ceiling at about four options at this
-        // width, and a monitor is labelled with a model name rather than a
-        // word -- so this is the shape the microphones and the codecs below
-        // use, and all three read the same way.
-        Column {
-            width: parent.width
-            spacing: 2
+        // A LIST AND NOT A CHOICE, unlike almost everything else here: a monitor
+        // is labelled with a model name rather than a word.
+        Repeat {
+            model: Screens.all
 
-            Repeater {
-                model: Screens.all
+            ListRow {
+                id: screen
 
-                ListRow {
-                    required property var modelData
+                required property var modelData
 
-                    glyph: Icons.monitor
-                    label: root.screenLabel(modelData)
-                    // The connector, because that is what gsr is actually given
-                    // as -w and what a log or a `ps` line would show. The key
-                    // stored is the model and serial -- see Config.screenKey --
-                    // and neither of those is what the recorder sees.
-                    detail: modelData.name
-                    selected: Config.replayMonitor === Config.screenKey(modelData)
-                        || (Config.replayMonitor === "" && ReplayState.monitor === modelData.name)
+                glyph: Icons.monitor
+                label: root.screenLabel(screen.modelData)
+                // The connector, because that is what gsr is actually given
+                // as -w and what a log or a `ps` line would show. The key
+                // stored is the model and serial -- see Config.screenKey --
+                // and neither of those is what the recorder sees.
+                detail: screen.modelData.name
+                selected: Config.replayMonitor === Config.screenKey(screen.modelData)
+                    || (Config.replayMonitor === "" && ReplayState.monitor === screen.modelData.name)
 
-                    // Says what this row IS, or what a click would do to it --
-                    // never both, and never a repetition of what the row already
-                    // shows. The same shape the device and network lists use.
-                    mark: "in use"
-                    hoverMark: "use"
+                // Says what this row IS, or what a click would do to it --
+                // never both, and never a repetition of what the row already
+                // shows. The same shape the device and network lists use.
+                mark: "in use"
+                hoverMark: "use"
 
-                    onChosen: ReplayState.setMonitor(Config.screenKey(modelData))
-                }
+                onChosen: ReplayState.setMonitor(Config.screenKey(screen.modelData))
             }
         }
 
@@ -236,20 +228,18 @@ SettingsPage {
         // It is not silent and it is not a failure: the setting stays put, so
         // plugging the screen back in puts the buffer back on it. See
         // ReplayState.screen.
-        SectionNote {
+        Note {
             visible: ReplayState.monitorMissing
 
             text: `The chosen screen is not connected, so the buffer is keeping `
                 + `${ReplayState.monitor} instead. It moves back on its own when `
                 + `the screen returns.`
-            font.pointSize: Theme.fontSize - 2
-            color: Theme.warning
+            tone: "warning"
         }
     }
 
     // ---------------- Audio ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.volumeHigh
         title: "Audio"
 
@@ -297,54 +287,50 @@ SettingsPage {
     }
 
     // ---------------- Which microphone ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         visible: Config.recordingMicrophone
         glyph: Icons.microphone
         title: "Microphone"
 
-        Column {
-            width: parent.width
-            spacing: 2
+        // SYSTEM DEFAULT IS AN ANSWER AND IT IS FIRST. Empty in the config
+        // means gsr's own `default_input` -- follow whatever the system
+        // currently calls the input -- which is a real choice and not a gap
+        // to be filled in later. It is also the only entry here that cannot
+        // stop existing.
+        ListRow {
+            glyph: Icons.microphone
+            label: "System default"
+            detail: "Follows whatever the machine is set to"
+            selected: Config.recordingMicrophoneDevice === ""
 
-            // SYSTEM DEFAULT IS AN ANSWER AND IT IS FIRST. Empty in the config
-            // means gsr's own `default_input` -- follow whatever the system
-            // currently calls the input -- which is a real choice and not a gap
-            // to be filled in later. It is also the only entry here that cannot
-            // stop existing.
+            mark: "in use"
+            hoverMark: "use"
+
+            onChosen: Config.recordingMicrophoneDevice = ""
+        }
+
+        Repeat {
+            model: root.sources
+
             ListRow {
+                id: device
+
+                required property var modelData
+
                 glyph: Icons.microphone
-                label: "System default"
-                detail: "Follows whatever the machine is set to"
-                selected: Config.recordingMicrophoneDevice === ""
+                // `description` and not `nickname`, because it is the
+                // string wpctl and pavucontrol both print: a settings
+                // window that renames the devices disagrees with every
+                // other tool on the machine the moment something goes
+                // wrong.
+                label: device.modelData.description || device.modelData.name
+                detail: device.modelData.name
+                selected: Config.recordingMicrophoneDevice === device.modelData.name
 
                 mark: "in use"
                 hoverMark: "use"
 
-                onChosen: Config.recordingMicrophoneDevice = ""
-            }
-
-            Repeater {
-                model: root.sources
-
-                ListRow {
-                    required property var modelData
-
-                    glyph: Icons.microphone
-                    // `description` and not `nickname`, because it is the
-                    // string wpctl and pavucontrol both print: a settings
-                    // window that renames the devices disagrees with every
-                    // other tool on the machine the moment something goes
-                    // wrong.
-                    label: modelData.description || modelData.name
-                    detail: modelData.name
-                    selected: Config.recordingMicrophoneDevice === modelData.name
-
-                    mark: "in use"
-                    hoverMark: "use"
-
-                    onChosen: Config.recordingMicrophoneDevice = modelData.name
-                }
+                onChosen: Config.recordingMicrophoneDevice = device.modelData.name
             }
         }
 
@@ -354,14 +340,13 @@ SettingsPage {
         // the name against the live node list and quietly sends the system
         // default instead, which keeps the buffer running and would otherwise
         // be completely invisible. This is where it stops being invisible.
-        SectionNote {
+        Note {
             visible: ReplayState.microphoneMissing
 
             text: "That microphone is not connected, so the system default is "
                 + "being recorded instead. The choice stays put and takes "
                 + "effect again when the device comes back."
-            font.pointSize: Theme.fontSize - 2
-            color: Theme.warning
+            tone: "warning"
         }
 
         // AAC AND NOT THE mp4 DEFAULT OF opus, and the reason has to live next
@@ -387,8 +372,7 @@ SettingsPage {
     }
 
     // ---------------- Video ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.gpu
         title: "Video"
 
@@ -485,48 +469,44 @@ SettingsPage {
     }
 
     // ---------------- The codec ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.gpu
         title: "Video codec"
 
-        Column {
-            width: parent.width
-            spacing: 2
+        // AUTOMATIC IS FIRST AND IT IS THE DEFAULT, which is to say no -k
+        // flag reaches the recorder at all. On a machine this page has
+        // never been opened on, the codec is whatever gsr thinks is right
+        // for the card it finds -- which is a better answer than anything
+        // this shell could write down and keep true.
+        ListRow {
+            glyph: Icons.gpu
+            label: "Automatic"
+            detail: "Let gpu-screen-recorder choose (h264 today)"
+            selected: Config.recordingCodec === ""
 
-            // AUTOMATIC IS FIRST AND IT IS THE DEFAULT, which is to say no -k
-            // flag reaches the recorder at all. On a machine this page has
-            // never been opened on, the codec is whatever gsr thinks is right
-            // for the card it finds -- which is a better answer than anything
-            // this shell could write down and keep true.
+            mark: "in use"
+            hoverMark: "use"
+
+            onChosen: Config.recordingCodec = ""
+        }
+
+        Repeat {
+            model: RecorderCodecs.videoCodecs
+
             ListRow {
+                id: codec
+
+                required property string modelData
+
                 glyph: Icons.gpu
-                label: "Automatic"
-                detail: "Let gpu-screen-recorder choose (h264 today)"
-                selected: Config.recordingCodec === ""
+                label: codec.modelData
+                detail: RecorderCodecs.caution(codec.modelData)
+                selected: Config.recordingCodec === codec.modelData
 
                 mark: "in use"
                 hoverMark: "use"
 
-                onChosen: Config.recordingCodec = ""
-            }
-
-            Repeater {
-                model: RecorderCodecs.videoCodecs
-
-                ListRow {
-                    required property string modelData
-
-                    glyph: Icons.gpu
-                    label: modelData
-                    detail: RecorderCodecs.caution(modelData)
-                    selected: Config.recordingCodec === modelData
-
-                    mark: "in use"
-                    hoverMark: "use"
-
-                    onChosen: Config.recordingCodec = modelData
-                }
+                onChosen: Config.recordingCodec = codec.modelData
             }
         }
 
@@ -534,7 +514,7 @@ SettingsPage {
         // is a control, and none of them is silence: a list that is empty
         // because a command has not finished looks exactly like a list that is
         // empty because the command is not installed.
-        SectionNote {
+        Note {
             visible: RecorderCodecs.probing || RecorderCodecs.failed
 
             text: RecorderCodecs.probing
@@ -542,8 +522,7 @@ SettingsPage {
                 : "gpu-screen-recorder could not be asked what this card can "
                   + "encode, so only Automatic is offered. It is either not "
                   + "installed or it could not reach the GPU."
-            font.pointSize: Theme.fontSize - 2
-            color: RecorderCodecs.failed ? Theme.warning : Theme.textOnSurfaceVariant
+            tone: RecorderCodecs.failed ? "warning" : "muted"
         }
 
         InfoRow {
@@ -566,24 +545,23 @@ SettingsPage {
     // is that a codepoint is written down only after being RENDERED and looked
     // at. Guessing one from a name to fill this in would break the rule the
     // rest of that file is built on.
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Where files go"
 
         PathRow {
             glyph: Icons.record
             label: "Recordings"
-            fallback: `${Quickshell.env("HOME")}/Videos/recordings`
+            placeholder: `${Quickshell.env("HOME")}/Videos/recordings`
             stored: Config.recordingDirectory
-            onCommitted: value => Config.recordingDirectory = value
+            onMoved: directory => Config.recordingDirectory = directory
         }
 
         PathRow {
             glyph: Icons.replay
             label: "Replay clips"
-            fallback: `${Quickshell.env("HOME")}/Videos/Replays`
+            placeholder: `${Quickshell.env("HOME")}/Videos/Replays`
             stored: Config.replayDirectory
-            onCommitted: value => Config.replayDirectory = value
+            onMoved: directory => Config.replayDirectory = directory
         }
 
         InfoRow {
@@ -597,46 +575,25 @@ SettingsPage {
 
     // ---------------- A directory, typed ----------------
     //
-    // A BARE TextInput IN A PILL, drawn by hand, which is what the network
-    // page's password field is and for the same reason: nothing in this shell
-    // imports QtQuick.Controls, and one widget that did would arrive with its
-    // own palette and its own metrics.
-    //
     // COMMITTED ON ENTER OR ON LEAVING THE FIELD, never per keystroke. Every
     // write here restarts the replay buffer, and a directory committed letter
     // by letter would be a recorder restarted once per character -- with the
     // first few going to /h, /ho, /hom.
     //
     // AN EMPTY FIELD IS AN ANSWER: it means the folder the recorder has always
-    // written to, which is shown greyed in the field so the answer is visible
-    // rather than absent.
-    component PathRow: Item {
+    // written to, which is the placeholder, so the answer is visible rather than
+    // absent.
+    component PathRow: FieldRow {
         id: path
 
-        property string glyph: ""
-        property string label: ""
-        // What is stored, and what the empty string means.
-        property string stored: ""
-        property string fallback: ""
+        signal moved(string directory)
 
-        signal committed(string value)
-
-        // The text being edited. It follows `stored` until somebody types,
-        // which breaks the binding -- so onStoredChanged puts it back, and a
-        // restore-defaults elsewhere in the window is reflected here rather
-        // than leaving a field showing a path nothing uses.
-        property string draft: path.stored
-
-        onStoredChanged: path.draft = path.stored
-
-        // What is a legal answer. NOT A VALIDATOR SO MUCH AS A REFUSAL TO
-        // GUESS: a relative path would be resolved against whatever directory
-        // the shell happens to have been started in, which is a place nobody
-        // chose and nobody can find afterwards.
+        // NOT A VALIDATOR SO MUCH AS A REFUSAL TO GUESS: a relative path would
+        // be resolved against whatever directory the shell happens to have been
+        // started in, which is a place nobody chose and nobody can find
+        // afterwards.
         readonly property string resolved: {
-            const text = path.draft.trim();
-            if (text === "")
-                return "";
+            const text = path.text.trim();
 
             // `~` is expanded here because nothing else will: the recorders are
             // given this string as an argument, and an argument is not passed
@@ -647,173 +604,12 @@ SettingsPage {
             return text;
         }
 
-        readonly property bool valid: path.resolved === "" || path.resolved.startsWith("/")
+        error: path.resolved === "" || path.resolved.startsWith("/")
+            ? "" : "Needs to start with / or ~/"
 
-        function commit(): void {
-            if (!path.valid)
-                return;
-
+        onCommitted: {
             if (path.resolved !== path.stored)
-                path.committed(path.resolved);
-        }
-
-        width: parent ? parent.width : implicitWidth
-        implicitWidth: 320
-        // Taller than a plain row, because the field sits under the label
-        // rather than beside it -- the same arrangement ChoiceRow uses for its
-        // segments and for the same reason: squeezed into what is left after a
-        // label, a path is unreadable.
-        implicitHeight: Theme.groupHeight + 30
-
-        Row {
-            id: labelRow
-
-            anchors.top: parent.top
-            anchors.topMargin: 8
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            spacing: Theme.itemSpacing
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: path.glyph !== ""
-                text: path.glyph
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.iconSize
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: path.label
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize
-                font.weight: Theme.fontWeight
-                color: Theme.textOnSurface
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        Rectangle {
-            anchors.top: labelRow.bottom
-            anchors.topMargin: 6
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: Theme.groupPadding
-            anchors.rightMargin: Theme.groupPadding
-
-            height: 28
-            radius: height / 2
-
-            // Its own surface, a step up from the card behind it: a field that
-            // is only outlined reads as a label with a box round it, and this
-            // one has to look like somewhere to type.
-            color: Theme.surfaceContainerHighest
-            border.width: 1
-            border.color: !path.valid ? Theme.critical
-                : field.activeFocus ? Theme.primary : Theme.outlineVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
-
-            Behavior on border.color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            TextInput {
-                id: field
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-
-                text: path.draft
-                onTextEdited: path.draft = text
-
-                // A path is not a sentence: an autocapitalised first letter is
-                // a directory that does not exist, found out about later.
-                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 1
-                color: Theme.textOnSurface
-                selectionColor: Theme.primary
-                selectedTextColor: Theme.textOnPrimary
-                selectByMouse: true
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-
-                onAccepted: path.commit()
-
-                // LEAVING THE FIELD COMMITS IT, because a settings window has
-                // no Save button and nothing else on this page has one either.
-                // Clicking away from a field that then discarded what was typed
-                // would be the only control here that does nothing when used
-                // normally.
-                onActiveFocusChanged: {
-                    if (!field.activeFocus)
-                        path.commit();
-                }
-
-                // ESCAPE HAS TO BE SWALLOWED. The settings window's FocusScope
-                // closes the whole window on Escape, so without accepting the
-                // event, abandoning an edit would put the window away instead
-                // of the edit.
-                Keys.onEscapePressed: event => {
-                    path.draft = path.stored;
-                    event.accepted = true;
-                }
-
-                // TextInput has no placeholderText -- that belongs to
-                // TextField, which is Controls. Drawn underneath instead, and
-                // it is not decoration: an empty field here MEANS this path, so
-                // showing it is the difference between a default and a blank.
-                Text {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    visible: path.draft === ""
-                    text: path.fallback
-                    elide: Text.ElideMiddle
-                    width: parent.width
-
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize - 1
-                    color: Theme.outline
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.recolorDuration }
-                    }
-                }
-            }
-        }
-
-        Text {
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding + 12
-
-            visible: !path.valid
-            text: "Needs to start with / or ~/"
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize - 3
-            color: Theme.critical
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
+                path.moved(path.resolved);
         }
     }
 }

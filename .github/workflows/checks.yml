@@ -297,9 +297,9 @@ jobs:
       # THE OTHER HALF OF THE SAME PROBLEM, and it is the cheap half: a theme
       # is loaded by URL, so a file missing from one is not a load failure at
       # all. themes/genesis/components/README.md is explicit that there is no
-      # per-file fallback -- a theme missing components/ToggleRow.qml gets a
+      # per-file fallback -- a theme missing settings/ToggleRow.qml gets a
       # Loader in Loader.Error and one warning per row, the settings window
-      # still opens, and it draws twenty-eight rows of nothing. The step above
+      # still opens, and every switch in it is nothing. The step above
       # comes up green on that: none of its six strings is what a Loader that
       # cannot find a file prints.
       #
@@ -338,9 +338,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/theme-glyphs.py
 
-      # Rules 3, 4 and 7 of themes/genesis/components/README.md, whose own
-      # closing section said "nothing checks rules 3, 4 or 7. All three load,
-      # pass every test, and are wrong."
+      # Rules 4 and 7 of themes/genesis/components/README.md, which load, pass
+      # every other test, and are wrong.
       - name: The theme seam's unchecked rules
         if: ${{ !cancelled() }}
         run: tests/theme-seam.py
@@ -436,7 +435,7 @@ jobs:
 
       # THE ONE CHECK THAT RUNS QML. Everything above reads files or runs a
       # parser over them; this builds a QQuickView offscreen, puts the settings
-      # rail's own ScrollList and SettingsNavItem in it at the window's real
+      # rail's own ScrollList and NavItem in it at the window's real
       # 820x580, and sends wheel and mouse events at them by hand.
       #
       # IT IS HERE BECAUSE THE ALTERNATIVE FAILED THREE TIMES. The rail's

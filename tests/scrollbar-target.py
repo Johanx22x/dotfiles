@@ -103,7 +103,6 @@ THEME = TESTS / "theme-stub.qml"
 
 SHELL = TESTS.parent / "quickshell" / ".config" / "quickshell"
 COMPONENTS = SHELL / "components"
-SETTINGS = SHELL / "modules" / "settings"
 # The theme whose drawing is measured. Hard-coded rather than read out of
 # Config, because the real Themes falls back to exactly this name when the
 # configured theme has no readable manifest, and it is the one this repository
@@ -235,31 +234,6 @@ _modules.mkdir()
 )
 (_modules / "qmldir").write_text(
     "module qs.modules\nsingleton Themes 1.0 Themes.qml\n", encoding="utf-8"
-)
-
-# AND `qs.modules.settings`, WHICH NOTHING IN THIS FILE ASKS FOR. It is here
-# because the paragraph above says the modules are the same modules in both
-# benches and that adding one to either belongs in the other -- the settings
-# window's own facades became a fourth module in tests/wheel-and-click.py when
-# SettingsNavItem was split, and the two sandboxes drifting apart is exactly
-# what that sentence exists to stop. Nothing here imports it, so it costs one
-# qmldir written into a temporary directory.
-#
-# THE SINGLETONS ARE LEFT OUT, unlike qs.components above, and that is measured
-# rather than tidy: a composite singleton declared in a qmldir is created when a
-# document that imports the module is created, and two of the files in that
-# directory are singletons that open `import Quickshell`. Declaring them turns
-# every use of the module into "Type SessionInfo unavailable" followed by
-# `module "Quickshell" plugin "quickshell-coreplugin" not found`.
-_settings = _modules / "settings"
-_settings.mkdir()
-(_settings / "qmldir").write_text(
-    "module qs.modules.settings\n" + "".join(
-        f"{qml.stem} 1.0 {os.path.relpath(qml, _settings)}\n"
-        for qml in sorted(SETTINGS.glob("*.qml"))
-        if "pragma Singleton" not in qml.read_text(encoding="utf-8")
-    ),
-    encoding="utf-8",
 )
 
 failed = 0
@@ -419,7 +393,7 @@ note("--- the bar beside the list ---")
 #
 # THOSE TWO NUMBERS ARE GENESIS'S AND NOT THE SHELL'S ANY MORE. The rail is
 # `Theme.railWidth` and `Theme.railPadding`, two tokens a theme.json may set,
-# with 210 and 10 as the fallbacks -- see modules/settings/SettingsChrome.qml.
+# with 210 and 10 as the fallbacks -- see themes/genesis/settings/Settings.qml.
 # This case is written at genesis's values, so what it asserts is that the three
 # pixels hold THERE. A theme that took railPadding below the bar's own four has
 # no channel left for it and this bench would not notice; that gap is named in

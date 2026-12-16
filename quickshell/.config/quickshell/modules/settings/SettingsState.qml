@@ -36,7 +36,7 @@ Singleton {
     property bool isOpen: false
 
     // Which page the rail has selected, as an index into the order the pages
-    // are declared in Settings.qml.
+    // are declared in SettingsModel.qml.
     //
     // IT LIVES HERE AND NOT IN THE WINDOW because the pages need it and the
     // pages are separate files: a page decides whether it is on screen by
@@ -47,10 +47,10 @@ Singleton {
     // top every time.
     property int currentPage: 0
 
-    // Set by the search results when one is picked, so the row that was
-    // searched for announces itself once the page it lives on comes up.
-    // Cleared by the row after it has flashed.
-    property string highlightRow: ""
+    // What is being searched for. Here and not in the window, so that it outlives a
+    // theme change made from inside it.
+    property string query: ""
+    readonly property bool searching: root.query.trim() !== ""
 
     function open(page: int): void {
         root.currentPage = page;
@@ -116,14 +116,16 @@ Singleton {
         // opening the window and then navigating it.
         //
         // AN INDEX AND NOT A NAME, which is the uncomfortable half: the order
-        // is declared in Settings.qml and a page inserted in the middle
+        // is declared in SettingsModel.qml and a page inserted in the middle
         // renumbers everything after it. A name would be stable, but the
         // window builds its rail by walking the pages rather than by holding
         // a list of them, so there is nothing here that knows their names
         // until they exist. Out of range is ignored rather than clamped: 99
         // is a typo, and landing on the last page would hide it.
         function page(index: int): void {
-            if (index < 0)
+            // Before the window has been opened once there are no pages to count.
+            const known = root.pageTitles.length;
+            if (index < 0 || (known > 0 && index >= known))
                 return;
             root.open(index);
         }

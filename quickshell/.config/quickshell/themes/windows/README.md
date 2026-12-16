@@ -108,13 +108,17 @@ want. Same for the transparency slider.
 
 - **Tray context menus stay genesis's.** `components/MenuView.qml` has no theme
   half at all — it is a delegate end to end.
-- **`SectionNote`** is host-drawn at fourteen sites.
-- **The display page's arrangement map** is outside the interface.
-- **The settings window is a `FloatingWindow` at 820x580**; its size and its
-  fifteen-page list are host-owned.
 - **The accent still comes from the wallpaper.** That is authentic — Windows'
   own default is "pick an accent colour from my background" — but it means a
   green wallpaper gives a green taskbar indicator, exactly as it would there.
+
+## THE SETTINGS WINDOW
+
+`settings/` draws the host's model of the settings, one file per kind of item, and
+`settings/ItemDrawing.qml` is the list of which is which. Almost all of them are a
+`Card.qml`, the toolkit's SettingsCard, with a control in it. A section is a
+heading over a stack of them, a `Group` is a SettingsExpander, and a note that
+warns is an InfoBar.
 
 ## READ NEXT
 

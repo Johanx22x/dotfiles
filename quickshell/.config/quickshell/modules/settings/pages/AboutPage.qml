@@ -15,18 +15,16 @@
 
 import QtQuick
 import qs
-import qs.components
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "About"
     glyph: Icons.info
     keywords: ["about", "version", "config"]
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Shell"
 
         // WHAT IT IS, NOT WHAT IT REPLACED. This used to end with "waybar,

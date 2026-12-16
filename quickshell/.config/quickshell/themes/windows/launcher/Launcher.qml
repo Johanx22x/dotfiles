@@ -610,7 +610,7 @@ PanelWindow {
                         // The initial on the accent circle, exactly the
                         // settings rail's fallback, and the portrait over it
                         // when ~/.face exists. `cache: false` for the reason
-                        // components/UserBlock.qml documents at length: the
+                        // settings/UserBlock.qml documents: the
                         // path never changes, only the file behind it does.
                         Rectangle {
                             anchors.fill: parent

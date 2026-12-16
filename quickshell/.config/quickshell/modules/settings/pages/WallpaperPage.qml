@@ -25,15 +25,12 @@ import Quickshell.Io
 import QtQuick
 import Qt.labs.folderlistmodel
 import qs
-import qs.components
 // WallpaperState, which the Browse button opens. A singleton is not in scope
 // just because it is one -- its directory has to be imported.
 import qs.modules.wallpaper
-// SettingsPage and SettingsSection live one directory UP, and QML's implicit
-// import covers a file's own directory only.
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Wallpaper"
@@ -41,7 +38,7 @@ SettingsPage {
     // "rotation" and "timer" appear nowhere on the page -- the switch says
     // "Change automatically" -- and they are what someone would type after
     // remembering that the desktop changes on its own. "directory" is here for
-    // the same reason: the footer below says "folder".
+    // the same reason: the last row says "folder".
     keywords: ["wallpaper", "background", "rotation", "timer", "random",
         "shuffle", "image", "folder", "directory", "collection"]
 
@@ -107,21 +104,11 @@ SettingsPage {
     // is closed 99% of the time, which is the argument SessionInfo.qml makes
     // about /proc/uptime.
     //
-    // `visible` is the flag the window drives from the selected page, and it
-    // is the only thing that means "someone is reading this": every page is
-    // built at startup and kept alive, so Component.onCompleted fires for
-    // pages nobody has looked at. It is still worth one call below, for the
-    // case where this page is the one the window opens on -- then `visible`
-    // starts true and the handler never fires.
-    onVisibleChanged: {
-        if (!root.visible)
-            return;
-
-        root.probeRotation();
-    }
-
-    Component.onCompleted: {
-        if (root.visible)
+    // `onScreen` and not Component.onCompleted: every page is built when the
+    // settings are first opened and kept alive, so the second fires for pages
+    // nobody has looked at.
+    onOnScreenChanged: {
+        if (root.onScreen)
             root.probeRotation();
     }
 
@@ -333,7 +320,7 @@ SettingsPage {
     }
 
     // A Process where everything else on this page uses execDetached, and the
-    // exit code is not the reason. The footer's "Change" has to go quiet while
+    // exit code is not the reason. "Change" has to go quiet while
     // the chooser is on screen, and `running` is the only thing that knows the
     // dialog is still open -- detached, a second click opens a second zenity,
     // and then two dialogs are racing to write the same state file.
@@ -349,8 +336,8 @@ SettingsPage {
         command: ["wallpaper-switch", "dir", "pick"]
     }
 
-    // ONLY THE COUNT IS DRAWN FROM THIS, in the footer at the bottom of the
-    // page -- the pictures themselves are the carousel's business now. It is
+    // ONLY THE COUNT IS READ FROM THIS, at the bottom of the page
+    // -- the pictures themselves are the carousel's business now. It is
     // still a FolderListModel and not a `find | wc -l` for the same reason it
     // always was: Quickshell has no directory API, and Qt already has one.
     //
@@ -373,8 +360,7 @@ SettingsPage {
     }
 
     // ---------------- Mode ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Mode"
 
         ToggleRow {
@@ -413,10 +399,8 @@ SettingsPage {
                 + "which is why the shortest offered is five minutes."
         }
 
-        SectionNote {
+        Note {
             visible: text !== ""
-
-            bottomPadding: 4
 
             // "around", because the unit asks for AccuracySec=30s: systemd is
             // allowed to slide the moment to batch it with other timers, and a
@@ -436,24 +420,14 @@ SettingsPage {
 
     // ---------------- Wallpaper ----------------
     //
-    // HEADING, ONE ROW, ONE FOOTER LINE -- AND NOTHING ELSE. Two things have
-    // been taken out of this card over time and both went for the same reason,
-    // so it is worth keeping the reasoning where the next addition will be
-    // read:
-    //
-    //   - RANDOM is an action on the whole section, not a setting, so it
-    //     belongs to the heading -- see SettingsSection's own note. The heading
-    //     line already existed with nothing on its right, so it costs zero
-    //     vertical space where it used to cost a full row.
-    //   - The FOLDER row looked like a setting and was not one. It is the scope
-    //     of the collection, which makes it a caption, and a caption goes under
-    //     the thing it captions.
+    // RANDOM is an action on the whole section, not a setting, so it belongs to
+    // the heading. The FOLDER is not a setting either: it is the scope of the
+    // collection, which makes it a sentence under the rest.
     //
     // What is left is the one thing a settings window is the right place for:
     // the name of the wallpaper on the desktop, and the way to the surface
     // where a different one is chosen.
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Wallpaper"
 
         // NOT AN ARM-THEN-CONFIRM BUTTON. There was a ConfirmButton in
@@ -479,12 +453,6 @@ SettingsPage {
         // around the collection. Where it lives, how often it changes by
         // itself, and which one is on the desktop.
         //
-        // The grid cost about 280 px of pictures the size of a postage stamp,
-        // shown at a fifth of the size of the thing they were previews of, in
-        // a pane 425 px wide. The carousel draws one card at a third of the
-        // screen. Two answers to one question, and the worse one was the one
-        // in the way.
-        //
         // THE NAME IS A READING AND THE BUTTON IS THE ACTION, which is exactly
         // what ActionRow is for. The ring on a thumbnail used to say which
         // wallpaper was applied; with no thumbnails left, the name has to say
@@ -495,8 +463,8 @@ SettingsPage {
 
             // The file name without its extension, which is how every other
             // surface in this shell names a wallpaper. The path itself would
-            // be a line of ~/Pictures/wallpapers repeated from the footer two
-            // rows down.
+            // be a line of ~/Pictures/wallpapers repeated from the line
+            // below.
             description: {
                 if (root.currentPath === "")
                     return "None applied yet";
@@ -518,232 +486,34 @@ SettingsPage {
 
         // ---------------- Where the pictures come from ----------------
         //
-        // A FOOTER, WHICH IS A SENTENCE ABOUT THE SECTION AND NOT A SETTING.
-        // It reads as a caption because it is one -- "there are fifty-two of
-        // them and they live here" -- and captions go under. The whole line
-        // stays at textOnSurfaceVariant and a point down, with one exception:
-        // the chip at its right end, which is the only thing here you can press
-        // and is drawn as such rather than waiting for a hover to admit it.
-        //
-        // A HAIRLINE AND NOT JUST AIR. The line above it is a row like any
-        // other in this window -- label, reading, button -- and muted text
-        // floating under one of those with only whitespace between reads as a
-        // second line of that row rather than as a caption on the card. The
-        // rule is what says the caption belongs to the section and not to the
-        // row it sits under.
-        Item {
-            id: footer
+        // A SENTENCE ABOUT THE SECTION AND NOT A SETTING: there are fifty-two
+        // of them and they live here. The divider is what says it belongs to
+        // the section and not to the row above it.
+        Divider {}
 
-            readonly property int lineHeight: Theme.groupHeight - 12
+        ButtonsRow {
+            glyph: Icons.folderImage
+            tone: "muted"
 
-            width: parent.width
-            // Air above the rule as well as below it. The card's Column only
-            // puts 2 px between its children, and a rule 2 px under the row
-            // above reads as part of that row.
-            implicitHeight: footer.lineHeight + Theme.itemSpacing * 2
+            // "0 images" is a complete answer to the empty case, so there is no
+            // second line for it. Nothing else on this desktop prints this
+            // path, so the line has to name the folder it looked in.
+            text: `${root.folderLabel} · ${folder.count} ${folder.count === 1 ? "image" : "images"}`
 
-            Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: Theme.itemSpacing - 2
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: Theme.groupPadding
-                anchors.rightMargin: Theme.groupPadding
+            // The word changes while zenity is up, because `picker` is a
+            // Process precisely so this knows the dialog is still open -- see
+            // its declaration above.
+            buttons: [{
+                id: "change",
+                text: picker.running ? "Choosing…" : "Change",
+                enabled: !picker.running
+            }]
 
-                height: 1
-                color: Theme.outlineVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            Text {
-                id: originGlyph
-
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.groupPadding
-                anchors.verticalCenter: originText.verticalCenter
-
-                text: Icons.folderImage
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.iconSize - 2
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            Text {
-                id: originText
-
-                anchors.left: originGlyph.right
-                anchors.leftMargin: Theme.itemSpacing - 3
-                anchors.right: change.left
-                anchors.rightMargin: Theme.itemSpacing
-                anchors.verticalCenter: change.verticalCenter
-
-                // THE COUNT REPLACES THE OLD "No images in ~/Pictures/x." LINE.
-                // Nothing else on this desktop prints this path, so the line
-                // still has to name the folder it looked in -- but "0 images"
-                // is a complete answer to the empty case, on a line that is
-                // always on screen and cannot be walked past. A second widget
-                // that only ever appears to say what this one already says was
-                // the kind of stacking this redesign was about.
-                text: `${root.folderLabel} · ${folder.count} ${folder.count === 1 ? "image" : "images"}`
-
-                // MIDDLE and not Right: the count is at the END of the string,
-                // and eliding right drops it first -- the one part of this line
-                // that cannot be guessed from anywhere else in the window. The
-                // middle of a long path is the cheapest thing to lose.
-                elide: Text.ElideMiddle
-
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 1
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-
-            // THE SAME CHIP AS "Random" IN THE HEADING ABOVE, deliberately, and
-            // it is the second attempt: this was a bare hover-coloured word,
-            // on the argument that a border would put back the weight the
-            // deleted row was carrying. That argument was about the ROW -- a
-            // full-width bordered strip -- and it does not reach a chip the
-            // size of the word inside it, which costs no vertical space at all.
-            //
-            // What it cost instead was the only thing a control has to get
-            // right: a word that is only a word until you happen to hover it
-            // does not read as pressable, and nothing else on the line is. So
-            // it takes the window's one shape for a small action -- hairline
-            // border, pill radius, fill on hover -- which is already on this
-            // page eighteen rows up. One shape to learn, not two.
-            Rectangle {
-                id: change
-
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.groupPadding
-                anchors.bottom: parent.bottom
-
-                // WIDE ENOUGH FOR THE LONGER OF THE TWO WORDS, always, so
-                // pressing it does not resize it. The chip is right-anchored:
-                // growing means it eats leftwards into the path beside it and
-                // re-elides that line, all at the instant of the click, which
-                // is exactly when the eye is on it.
-                //
-                // MEASURED BY THE THING THAT DRAWS. See the two hidden Texts
-                // below for why they are not TextMetrics any more.
-                width: Math.max(idleMetrics.implicitWidth, busyMetrics.implicitWidth)
-                    + Theme.groupPadding * 1.6
-                height: footer.lineHeight
-                radius: height / 2
-
-                color: changeMouse.containsMouse && !picker.running
-                    ? Theme.surfaceContainerHigh : "transparent"
-                border.width: 1
-                border.color: Theme.outlineVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
-
-                // HIDDEN Texts AND NOT TextMetrics, which is the same call
-                // themes/genesis/island/ReplayControl.qml makes and for the
-                // same measured reason: a TextMetrics and a Text do not agree
-                // about the width of one string in one font, and the Text is
-                // the one that is right, because the Text is the one that
-                // draws. Measured offscreen in this face, "Choosing…" at the
-                // shipped size:
-                //
-                //   TextMetrics.width  70.00      <- what was reserved
-                //   Text.implicitWidth 70.17      <- what is laid out
-                //   painted ink        70 px      <- counted from a grab
-                //
-                // TextMetrics comes back whole-numbered at every size tried,
-                // and it lands under the Text as often as over it: at a
-                // fontSize of 16 it reads 105.00 against the Text's 107.86.
-                //
-                // THE CHIP DOES NOT RESIZE EITHER WAY -- both candidates are
-                // measured, so the max is the same in both states, and the
-                // invariant the paragraph above is about was never the one at
-                // risk here. The label is centred at its own full width and
-                // there is no elide, so nothing clipped either. What the short
-                // reservation was quietly spending is the padding: this chip
-                // asks for 9.6 px a side and the busy state got 9.5 at the
-                // shipped font and 8.2 at 16. This is the mildest of the five
-                // places the shell made this mistake, and it is corrected here
-                // because the same construct is wrong in all five.
-                //
-                // `visible: false` and nothing else. They are children of the
-                // chip rather than of any layout, so nothing positions them
-                // and nothing draws them -- but an invisible Text still lays
-                // its string out, which is the whole point.
-                Text {
-                    id: idleMetrics
-
-                    visible: false
-                    font: changeLabel.font
-                    text: "Change"
-                }
-
-                Text {
-                    id: busyMetrics
-
-                    visible: false
-                    font: changeLabel.font
-                    text: "Choosing…"
-                }
-
-                Text {
-                    id: changeLabel
-
-                    anchors.centerIn: parent
-
-                    // The word changes while zenity is up, because `picker` is
-                    // a Process precisely so this line knows the dialog is
-                    // still open -- see its declaration above.
-                    text: picker.running ? busyMetrics.text : idleMetrics.text
-
-                    // A POINT DOWN AND NOT TWO, unlike the heading's chip. That
-                    // one sits beside a bold heading at full size and needs the
-                    // step; this one sits beside the caption, which is already
-                    // a point down, and matching it keeps the line one line.
-                    // The border is what makes both of them buttons, not the
-                    // type size.
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize - 1
-                    font.weight: Theme.fontWeight
-                    color: !picker.running && changeMouse.containsMouse
-                        ? Theme.primary : Theme.textOnSurfaceVariant
-                    opacity: picker.running ? 0.5 : 1
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.animDuration }
-                    }
-                }
-
-                MouseArea {
-                    id: changeMouse
-
-                    // The chip is the target now, so it fills it exactly. The
-                    // old version grew the hit area 6 px past a bare word,
-                    // because there was nothing drawn to aim at.
-                    anchors.fill: parent
-
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    enabled: !picker.running
-
-                    // The dialog belongs to the script, not to this window.
-                    // Same argument the avatar row makes: a shell that grows
-                    // its own file browser has to maintain a file browser, and
-                    // this one gets GTK's for the price of a Process.
-                    onClicked: picker.running = true
-                }
-            }
+            // The dialog belongs to the script, not to this window. Same
+            // argument the avatar row makes: a shell that grows its own file
+            // browser has to maintain a file browser, and this one gets GTK's
+            // for the price of a Process.
+            onPressed: picker.running = true
         }
     }
 }
