@@ -28,7 +28,6 @@
 // DiscoverableTimeout the visibility row explains -- but the only bluetoothctl
 // that runs from this file is the one the user asks for by name.
 
-import Quickshell
 import Quickshell.Bluetooth
 import QtQuick
 import qs
@@ -702,7 +701,7 @@ SettingsPage {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Quickshell.execDetached(["kitty", "-e", "bluetoothctl"])
+                    onClicked: Terminal.run(["bluetoothctl"])
                 }
             }
         }

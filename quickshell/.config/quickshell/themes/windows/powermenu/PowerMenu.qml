@@ -61,11 +61,7 @@ PanelWindow {
 
     // The entries, in order of how much they cost you.
     //
-    // `command` is handed to execDetached as a LIST, so nothing goes through a
-    // shell that has no reason to be involved. "Sign out" is the one that is
-    // not a command at all, because how a session ends depends on what is
-    // drawing it -- each compositor backend asks its own first and falls back
-    // to logind, which works on a compositor nothing here knows about.
+    // What each one does is PowerMenuState's, including closing this first.
     //
     // NO GLYPHS. MenuFlyoutItem has an icon column and Windows' power entries
     // leave it empty; MenuFlyoutItemForeground is TextFillColorPrimary in every
@@ -74,15 +70,15 @@ PanelWindow {
     readonly property var actions: [
         {
             label: "Sign out",
-            perform: () => Compositor.logout()
+            perform: () => PowerMenuState.logout()
         },
         {
             label: "Restart",
-            command: ["systemctl", "reboot"]
+            perform: () => PowerMenuState.reboot()
         },
         {
             label: "Shut down",
-            command: ["systemctl", "poweroff"]
+            perform: () => PowerMenuState.poweroff()
         }
     ]
 
@@ -106,20 +102,7 @@ PanelWindow {
 
     function activate(): void {
         if (root.selected >= 0)
-            root.run(root.actions[root.selected]);
-    }
-
-    // Takes the ACTION and not its command, because one of the three is a call
-    // into the compositor facade rather than a process to spawn.
-    //
-    // CLOSES FIRST. The menu should be off the screen before the session starts
-    // coming down, or the last frame anybody sees is a half-dismissed sheet.
-    function run(action: var): void {
-        PowerMenuState.close();
-        if (action.perform)
-            action.perform();
-        else
-            Quickshell.execDetached(action.command);
+            root.actions[root.selected].perform();
     }
 
     // How much room the longest entry needs, measured in the face it is drawn
@@ -421,7 +404,7 @@ PanelWindow {
                             // so the two can never disagree about which one is
                             // next.
                             onEntered: root.selected = entry.index
-                            onClicked: root.run(entry.modelData)
+                            onClicked: entry.modelData.perform()
                         }
                     }
                 }

@@ -153,21 +153,6 @@ PanelWindow {
         return scored.map(s => s.entry);
     }
 
-    function launch(entry): void {
-        if (!entry)
-            return;
-
-        LauncherState.close();
-
-        // runInTerminal is Terminal=true in the desktop file: ranger, btop and
-        // friends need a terminal to live in, and the old script handed that
-        // job to wofi with `--term kitty`. Here it has to be done explicitly.
-        if (entry.runInTerminal)
-            Quickshell.execDetached(["kitty", "-e", ...entry.command]);
-        else
-            Quickshell.execDetached(entry.command);
-    }
-
     function move(dx: int, dy: int): void {
         if (root.picker !== "") {
             // The picker says which axis it walks on. There is one picker
@@ -227,7 +212,7 @@ PanelWindow {
             return;
         }
 
-        root.launch(root.results[root.selected]);
+        LauncherState.launch(root.results[root.selected]);
     }
 
     // Escape backs OUT of a picker before it closes the launcher: one step
@@ -589,7 +574,7 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
 
                         onEntered: root.selected = cell.index
-                        onClicked: root.launch(cell.modelData)
+                        onClicked: LauncherState.launch(cell.modelData)
                     }
                 }
             }

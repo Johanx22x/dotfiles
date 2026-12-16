@@ -263,17 +263,8 @@ PanelWindow {
     }
 
     function apply(entry: var): void {
-        if (!entry)
-            return;
-
-        // Close first, so the crossfade happens on the desktop rather than
-        // behind a sheet on its way out.
-        WallpaperState.close();
-        // wallpaper-switch and not awww: the script is what also regenerates
-        // the palette and pushes the new accent into the compositor. Applying
-        // the one already on screen is not a no-op either -- it reapplies,
-        // which is the way back after a matugen template has been edited.
-        Quickshell.execDetached(["wallpaper-switch", "set", entry.path]);
+        if (entry)
+            WallpaperState.apply(entry.path);
     }
 
     screen: modelData

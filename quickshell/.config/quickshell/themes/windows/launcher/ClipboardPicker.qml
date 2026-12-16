@@ -5,136 +5,17 @@
 // is the same list inside the search flyout, because that is the surface this
 // shell puts pickers in.
 //
-// THE READING HALF IS BEHAVIOUR, NOT DRAWING, and it is carried across from
-// the previous version of this file rather than rewritten -- `cliphist list`,
-// the tab-separated parse, the binary marker, the sixty-entry cap and
-// `cliphist decode | wl-copy`. Getting a paste wrong is not a cosmetic bug,
-// and none of it is a question about what Windows looks like. What is new is
-// every pixel.
-//
-// DECODE AND NOT THE PREVIEW TEXT when something is chosen. The preview is a
-// description for binary entries and a TRUNCATION for long text ones, so
-// pasting it would quietly hand over the wrong thing.
+// What the history IS -- the reading, the filter, the selection, the paste --
+// lives in modules/launcher/ClipboardHistory.qml. Every pixel is here.
 
-import Quickshell
-import Quickshell.Io
 import QtQuick
 import qs
 import qs.components
 import qs.modules.launcher
 import qs.themes.windows
 
-Item {
+ClipboardHistory {
     id: root
-
-    // The launcher asks which axis a picker walks on before handing it a key.
-    readonly property bool vertical: true
-
-    property string filter: ""
-    property int selected: 0
-    property var allEntries: []
-
-    readonly property var entries: {
-        const q = root.filter.trim().toLowerCase();
-        if (q === "")
-            return root.allEntries;
-
-        // The preview is what the user can see, so it is what they will type
-        // at. For an image that is cliphist's description -- "png 709x351" --
-        // which makes "png" a usable filter for "show me the screenshots".
-        return root.allEntries.filter(e => e.preview.toLowerCase().includes(q));
-    }
-
-    readonly property int count: root.entries.length
-
-    // A new filter invalidates where the highlight was.
-    onFilterChanged: root.selected = 0
-
-    // Where decoded images land. Under XDG_RUNTIME_DIR because it is tmpfs:
-    // these are throwaway copies of things already in the clipboard store and
-    // they should not survive a reboot.
-    readonly property string cacheDir: `${Quickshell.env("XDG_RUNTIME_DIR")}/quickshell-clipboard`
-
-    signal picked
-
-    function move(delta: int): void {
-        if (root.count === 0)
-            return;
-
-        // Wraps: a list that stops silently leaves the user pressing a key
-        // that does nothing.
-        root.selected = (root.selected + delta + root.count) % root.count;
-    }
-
-    // Where the pointer last was, in this item's coordinates. Negative until
-    // it has been seen at all.
-    property point pointer: Qt.point(-1, -1)
-
-    // THE POINTER SELECTS WHEN IT MOVES, not when a row arrives under it. The
-    // list opens under a pointer that is standing still, and the arrow keys
-    // scroll rows past it; both count as "entered", and taking the selection
-    // from them meant Enter copied some older entry nobody had chosen.
-    function hover(area: MouseArea, index: int): void {
-        const at = area.mapToItem(root, area.mouseX, area.mouseY);
-        const moved = root.pointer.x >= 0
-            && (Math.abs(at.x - root.pointer.x) >= 1 || Math.abs(at.y - root.pointer.y) >= 1);
-
-        root.pointer = Qt.point(at.x, at.y);
-        if (moved)
-            root.selected = index;
-    }
-
-    function activate(): void {
-        const entry = root.entries[root.selected];
-        if (!entry)
-            return;
-
-        Commands.restoreClipboard(entry.id, entry.preview);
-        root.picked();
-    }
-
-    Component.onCompleted: lister.running = true
-
-    Process {
-        id: lister
-
-        command: ["sh", "-c", `mkdir -p '${root.cacheDir}' && cliphist list`]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parsed = [];
-
-                for (const line of text.split("\n")) {
-                    if (line === "")
-                        continue;
-
-                    const tab = line.indexOf("\t");
-                    if (tab < 0)
-                        continue;
-
-                    const id = line.slice(0, tab);
-                    const preview = line.slice(tab + 1);
-
-                    // The marker cliphist writes for anything it could not
-                    // render as text, with the format named inside it.
-                    const binary = preview.match(/^\[\[ binary data .* (png|jpe?g|webp|bmp|gif) /);
-
-                    parsed.push({
-                        id: id,
-                        preview: preview,
-                        isImage: binary !== null
-                    });
-
-                    // Capped. The store holds a couple of hundred entries and
-                    // nobody scrolls that far to find a paste.
-                    if (parsed.length >= 60)
-                        break;
-                }
-
-                root.allEntries = parsed;
-            }
-        }
-    }
 
     Text {
         anchors.left: parent.left

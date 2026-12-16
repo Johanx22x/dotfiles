@@ -28,6 +28,7 @@ import QtQuick.Effects
 import qs
 import qs.components
 import qs.modules.launcher
+import qs.modules.powermenu
 import qs.modules.settings
 import qs.themes.windows
 
@@ -129,18 +130,6 @@ PanelWindow {
         return Math.max(0, root.count - 1);
     }
 
-    function launch(entry): void {
-        if (!entry)
-            return;
-
-        LauncherState.close();
-
-        if (entry.runInTerminal)
-            Quickshell.execDetached(["kitty", "-e", ...entry.command]);
-        else
-            Quickshell.execDetached(entry.command);
-    }
-
     function runAction(action): void {
         if (!action)
             return;
@@ -196,7 +185,7 @@ PanelWindow {
             return;
         }
 
-        root.launch(root.results[root.selected]);
+        LauncherState.launch(root.results[root.selected]);
     }
 
     function back(): void {
@@ -493,7 +482,7 @@ PanelWindow {
             entry: root.current
             command: root.commandMode
 
-            onLaunched: root.launch(root.current)
+            onLaunched: LauncherState.launch(root.current)
             onActionChosen: action => root.runAction(action)
         }
 
@@ -743,9 +732,7 @@ PanelWindow {
         // power button, exactly where Windows keeps its own. The drawing
         // mirrors powermenu/PowerMenu.qml row for row -- same MenuFlyout
         // geometry, same rest/hover/press fills, same three entries in the
-        // same order -- and the ACTIONS are carried over invocation for
-        // invocation from that file, where the header explains why getting
-        // one wrong is not a cosmetic bug.
+        // same order -- and both call PowerMenuState for what they do.
         Rectangle {
             id: powerFlyout
 
@@ -759,15 +746,15 @@ PanelWindow {
             readonly property var actions: [
                 {
                     label: "Sign out",
-                    perform: () => Compositor.logout()
+                    perform: () => PowerMenuState.logout()
                 },
                 {
                     label: "Restart",
-                    command: ["systemctl", "reboot"]
+                    perform: () => PowerMenuState.reboot()
                 },
                 {
                     label: "Shut down",
-                    command: ["systemctl", "poweroff"]
+                    perform: () => PowerMenuState.poweroff()
                 }
             ]
 
@@ -838,12 +825,8 @@ PanelWindow {
                             // be about to come down, and the last frame should
                             // not be a half-dismissed menu.
                             onClicked: {
-                                const action = powerEntry.modelData;
                                 LauncherState.close();
-                                if (action.perform)
-                                    action.perform();
-                                else
-                                    Quickshell.execDetached(action.command);
+                                powerEntry.modelData.perform();
                             }
                         }
                     }
