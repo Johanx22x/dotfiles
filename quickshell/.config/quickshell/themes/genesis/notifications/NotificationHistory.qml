@@ -31,9 +31,9 @@
 // header already says what the mute did -- "3 arrived muted" -- so cause and
 // effect are now one line apart instead of one panel apart.
 
-import Quickshell
 import QtQuick
 import qs
+import qs.modules.clock
 import qs.components
 import qs.modules.notifications
 
@@ -51,15 +51,6 @@ Item {
     Component.onCompleted: if (visible)
         NotificationState.markRead()
 
-    // Relative times have to be recomputed or they freeze at whatever they
-    // said when the panel opened. Minutes, because that is the smallest step
-    // the labels below draw.
-    SystemClock {
-        id: clock
-
-        precision: SystemClock.Minutes
-    }
-
     // Milliseconds to something worth reading.
     //
     // Deliberately coarse. This is a catch-up list, so "17:42" answers the
@@ -68,7 +59,7 @@ Item {
     function ago(time: real): string {
         // Referenced so this re-evaluates on every tick rather than only when
         // the list changes.
-        clock.date;
+        Time.now;
 
         const seconds = Math.floor((Date.now() - time) / 1000);
         if (seconds < 60)

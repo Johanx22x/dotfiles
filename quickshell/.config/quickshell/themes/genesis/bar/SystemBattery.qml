@@ -19,7 +19,6 @@
 // the check that the intention is possible. A desktop where somebody answered
 // yes by mistake shows nothing rather than a permanent 0%.
 
-import Quickshell.Services.UPower
 import QtQuick
 import qs
 import qs.modules.bar
@@ -27,72 +26,19 @@ import qs.modules.bar
 Rectangle {
     id: root
 
-    // UPower's aggregate. On a laptop it IS the battery; on a desktop it
-    // exists but reports isLaptopBattery false and a percentage of zero --
-    // measured here, where it also carries icon-name battery-missing-symbolic.
-    readonly property var device: UPower.displayDevice
-
-    readonly property bool present: Config.laptopBattery
-        && (root.device?.isLaptopBattery ?? false)
-        && (root.device?.isPresent ?? false)
-
-    readonly property int charge: Math.round((root.device?.percentage ?? 0) * 100)
-
-    readonly property bool charging: root.device?.state === UPowerDeviceState.Charging
-        || root.device?.state === UPowerDeviceState.FullyCharged
-
-    // TIGHTER THAN THE PERIPHERAL ONE, and deliberately. 20% on a mouse is a
-    // reminder; 20% on the machine you are working on is about half an hour.
-    // The numbers are the ones every laptop desktop has settled on for the
-    // same reason -- they are roughly "finish the paragraph" and "save now".
-    //
-    // Only the amber one is a decision made here. The point at which this
-    // interrupts you belongs to BatteryAlerts, which is where both battery
-    // widgets now agree about it -- and which is also the only thing that can
-    // count how many times it has already interrupted you.
-    readonly property int warnBelow: 25
-
-    readonly property bool alerting: BatteryAlerts.isAlerting(root.charge, root.charging)
+    readonly property var battery: Batteries.system
+    readonly property bool alerting: root.battery?.level === "critical"
 
     readonly property color tint: {
-        if (root.charging)
-            return Theme.primary;
-        if (root.alerting)
-            return Theme.critical;
-        if (root.charge <= root.warnBelow)
-            return Theme.warning;
-        return Theme.textOnSurface;
+        switch (root.battery?.level) {
+        case "charging": return Theme.primary;
+        case "critical": return Theme.critical;
+        case "low":      return Theme.warning;
+        default:         return Theme.textOnSurface;
+        }
     }
 
-    // A separate glyph while charging, because the percentage alone cannot say
-    // which way it is going -- and "30%" means two opposite things depending
-    // on whether the cable is in.
-    readonly property string glyph: {
-        if (root.charging)
-            return Icons.batteryCharging;
-        if (root.alerting)
-            return Icons.batteryAlert;
-        return Icons.battery;
-    }
-
-    readonly property string remaining: {
-        const seconds = root.charging
-            ? (root.device?.timeToFull ?? 0)
-            : (root.device?.timeToEmpty ?? 0);
-
-        // Zero is "no estimate yet", which is most of the first minute after a
-        // cable moves. A line saying nothing is better than one saying zero.
-        if (!seconds || seconds <= 0)
-            return "";
-
-        const hours = Math.floor(seconds / 3600);
-        const minutes = Math.round((seconds % 3600) / 60);
-        const spelled = hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
-
-        return root.charging ? `${spelled} until full` : `${spelled} left`;
-    }
-
-    visible: root.present
+    visible: root.battery !== null
 
     implicitWidth: reading.implicitWidth + 12
     implicitHeight: Theme.groupHeight - 8
@@ -117,7 +63,7 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
 
-            text: root.glyph
+            text: root.battery?.glyph ?? ""
             font.family: Theme.fontFamily
             font.pointSize: Theme.iconSize
             color: root.tint
@@ -130,7 +76,7 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
 
-            text: `${root.charge}%`
+            text: `${root.battery?.charge ?? 0}%`
             font.family: Theme.fontFamily
             font.pointSize: Theme.fontSize
             font.weight: Theme.fontWeight
@@ -142,36 +88,4 @@ Rectangle {
         }
     }
 
-    // ---------------- The warning ----------------
-    //
-    // ONCE PER CROSSING, AND ONCE PER MACHINE. This used to hold its own
-    // `warned` flag and send its own notify-send, which is one flag per Bar --
-    // and shell.qml builds a Bar per screen. Two monitors carrying a bar meant
-    // two critical notifications, which do not expire, for one battery
-    // crossing one line. The state and the sending are in BatteryAlerts now;
-    // this file reports a reading and nothing more.
-    //
-    // STILL ON EVERY READING and not only on the ones that cross the line: the
-    // check has to see the value climb back up as well, or it never re-arms.
-    onChargeChanged: root.considerAlert()
-    onChargingChanged: root.considerAlert()
-
-    function considerAlert(): void {
-        // A desktop where somebody answered "laptop" by mistake has a
-        // DisplayDevice reporting 0% forever, and that is not a flat battery.
-        if (!root.present)
-            return;
-
-        BatteryAlerts.consider({
-            // ONE KEY FOR THE MACHINE, and it does not come off the device:
-            // UPower's DisplayDevice is an aggregate with a synthetic path,
-            // and there is exactly one of it. A fixed string is what makes
-            // every bar's call land on the same entry.
-            key: "system",
-            label: "Battery",
-            charge: root.charge,
-            charging: root.charging,
-            secondsLeft: root.device?.timeToEmpty ?? 0
-        });
-    }
 }

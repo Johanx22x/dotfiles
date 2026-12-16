@@ -23,9 +23,9 @@
 // a second. This is the kind of thing that made the shell worth swapping:
 // there is no process, no interval and no script behind it.
 
-import Quickshell
 import QtQuick
 import qs
+import qs.modules.clock
 
 Item {
     id: root
@@ -38,11 +38,6 @@ Item {
 
     implicitWidth: content.implicitWidth
     implicitHeight: Theme.groupHeight
-
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
-    }
 
     Row {
         id: content
@@ -77,7 +72,7 @@ Item {
                 // time the hour goes from 9 to 10. A leading zero on a
                 // 12-hour clock is unusual, and it is the price of a bar that
                 // does not twitch.
-                text: Qt.formatDateTime(clock.date, Config.use24Hour ? "HH:mm" : "hh:mm AP")
+                text: Time.text
                 font.family: Theme.fontFamily
                 font.pointSize: Theme.fontSize
                 font.weight: Font.Bold
@@ -111,7 +106,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(clock.date, "dd/MM")
+                text: Qt.formatDateTime(Time.now, "dd/MM")
                 font.family: Theme.fontFamily
                 font.pointSize: Theme.fontSize
                 // One step down from the time: same reading, lesser urgency.

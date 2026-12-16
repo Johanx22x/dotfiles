@@ -24,6 +24,7 @@ import QtQuick
 import qs
 import qs.components
 import qs.modules
+import qs.modules.bar
 // A THEME REACHES ITS OWN PARTS BY RELATIVE PATH AND NEVER BY ITS OWN NAME.
 // It is loaded out of its directory rather than imported as a module -- see
 // modules/Themes.qml -- so `import qs.themes.<name>.island` would not resolve
@@ -374,18 +375,16 @@ PanelWindow {
             // shared pill would read as one list of interchangeable numbers.
             Group {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: systemBattery.present
+                visible: Batteries.system !== null
 
                 SystemBattery {
-                    id: systemBattery
-
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
 
             Group {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: bar.widget("battery") && peripheralBattery.hasAny
+                visible: bar.widget("battery") && Batteries.entries.length > 0
 
                 // The pill itself carries the warning when there is only one
                 // thing to warn about -- see alertingAlone in the widget. The

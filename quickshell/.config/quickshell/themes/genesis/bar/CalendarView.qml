@@ -28,6 +28,7 @@
 
 import QtQuick
 import qs
+import qs.modules.clock
 
 Column {
     id: root
@@ -66,25 +67,11 @@ Column {
     property int cellHeight: 26
     property int headerHeight: 30
 
-    // Which month to show. Defaults to the current one; the arrows move it.
-    property date shown: new Date()
+    Month {
+        id: month
 
-    readonly property int year: shown.getFullYear()
-    readonly property int month: shown.getMonth()
-
-    readonly property var today: new Date()
-    readonly property bool showingThisMonth: year === today.getFullYear() && month === today.getMonth()
-
-    // Monday-first offset of the 1st: JS getDay() is Sunday-first.
-    readonly property int leadingBlanks: {
-        const first = new Date(root.year, root.month, 1).getDay();
-        return (first + 6) % 7;
-    }
-
-    readonly property int daysInMonth: new Date(root.year, root.month + 1, 0).getDate()
-
-    function shift(months: int): void {
-        shown = new Date(root.year, root.month + months, 1);
+        // Mondays first, whatever the locale says.
+        firstDayOfWeek: 1
     }
 
     spacing: 6
@@ -98,12 +85,12 @@ Column {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             glyph: "‹"
-            onActivated: root.shift(-1)
+            onActivated: month.offset -= 1
         }
 
         Text {
             anchors.centerIn: parent
-            text: Qt.formatDate(new Date(root.year, root.month, 1), "MMMM yyyy")
+            text: month.title
             font.family: Theme.fontFamily
             font.pointSize: Theme.fontSize
             font.weight: Font.Bold
@@ -114,7 +101,7 @@ Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             glyph: "›"
-            onActivated: root.shift(1)
+            onActivated: month.offset += 1
         }
     }
 
@@ -147,16 +134,12 @@ Column {
         Repeater {
             // Six weeks always: a month that needs five would make the popout
             // change height from one month to the next.
-            model: 42
+            model: month.days
 
             Item {
                 id: cell
 
-                required property int index
-
-                readonly property int day: cell.index - root.leadingBlanks + 1
-                readonly property bool inMonth: day >= 1 && day <= root.daysInMonth
-                readonly property bool isToday: inMonth && root.showingThisMonth && day === root.today.getDate()
+                required property var modelData
 
                 implicitWidth: root.cellWidth
                 implicitHeight: root.cellHeight
@@ -166,7 +149,7 @@ Column {
                     width: root.cellHeight - 2
                     height: root.cellHeight - 2
                     radius: height / 2
-                    visible: cell.isToday
+                    visible: cell.modelData.today
                     color: root.todayFill
 
                     Behavior on color {
@@ -176,12 +159,12 @@ Column {
 
                 Text {
                     anchors.centerIn: parent
-                    visible: cell.inMonth
-                    text: cell.day
+                    visible: cell.modelData.inMonth
+                    text: cell.modelData.day
                     font.family: Theme.fontFamily
                     font.pointSize: Theme.fontSize
-                    font.weight: cell.isToday ? Font.Bold : Theme.fontWeight
-                    color: cell.isToday ? root.todayInk : root.ink
+                    font.weight: cell.modelData.today ? Font.Bold : Theme.fontWeight
+                    color: cell.modelData.today ? root.todayInk : root.ink
                 }
             }
         }

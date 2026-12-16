@@ -283,11 +283,16 @@ Singleton {
         if (text.includes("hdmi"))
             return root.display;
 
+        return root.volumeGlyph(volume, false);
+    }
+
+    // The level alone, for where which output it is does not matter.
+    function volumeGlyph(volume: real, muted: bool): string {
+        if (muted)
+            return root.volumeMuted;
         if (volume < 0.01)
             return root.volumeLow;
-        if (volume < 0.5)
-            return root.volumeMedium;
-        return root.volumeHigh;
+        return volume < 0.5 ? root.volumeMedium : root.volumeHigh;
     }
 
     // ---------------- Bluetooth ----------------

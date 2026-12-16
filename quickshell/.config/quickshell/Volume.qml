@@ -52,6 +52,7 @@ Singleton {
 
     readonly property bool muted: root.ready && root.audio.muted
     readonly property real volume: root.ready ? root.audio.volume : 0
+    readonly property int percent: Math.round(root.volume * 100)
 
     // One press, and the same 5% the media keys move so that a key and a call
     // step by the same amount.

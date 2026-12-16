@@ -13,7 +13,8 @@ against the thing it replaced.
 
 The host is everything above `themes/`: `Config`, `Theme`, `Screens`,
 `Compositor`, `Surfaces`, `Icons`, `ColorUtils`, the compositor backends, the
-services (`Volume`, `Microphone`, `Brightness`, `NightLight`, `Track`),
+services (`Volume`, `Microphone`, `Brightness`, `NightLight`, `Track`,
+`Connectivity`, `Batteries`),
 `Terminal`, what the launcher has found and which row is selected (`LauncherState`),
 what the clipboard history holds (`ClipboardHistory`), which wallpapers there are
 (`WallpaperLibrary`), every other `*State` singleton, every `IpcHandler`, and all the *content* -- which rows a
@@ -96,16 +97,14 @@ which file draws which kind. `docs/adr/0004` is why it is cut there.
 
 **The singletons that measure or decide rather than draw.** `Spectrum` spawns
 `cava` and publishes eighty numbers; `SystemStats` reads the machine;
-`BatteryAlerts` holds the "already warned about this one" state that exists
-precisely so two bars cannot warn twice; `Commands` is the list of what the
-launcher can do. None of them puts a pixel anywhere, and each stayed in
-`modules/` next to the state it belongs with.
+`Batteries` knows what has a battery and how much is left; `OsdState` knows that the
+volume was just changed; `Commands` is the list of what the launcher can do. None of
+them puts a pixel anywhere, and they work the same under a theme that shows none of
+it: a flat mouse is still warned about.
 
-`BatteryAlerts` is the one of those the host itself never touches, and a module
-nothing on the host side imports is a module Quickshell's startup scan reaches
-only by accident -- so `modules/Themes.qml` names it in `keptInScope` to keep
-`qs.modules.bar` importable from in here whatever any theme happens to import.
-The next host module that only a theme reaches for belongs on that line too.
+A host module that only themes import is one Quickshell's startup scan reaches only by
+accident, so `modules/Themes.qml` names it in `keptInScope`. The next one a theme
+reaches for belongs on that line too.
 
 ## HOW A THEME IS LOADED
 

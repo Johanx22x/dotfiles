@@ -47,6 +47,11 @@ THEMES = SHELL / "themes"
 # the 105.
 NOT_A_GLYPH = {"resolve"}
 
+# Glyphs the core uses and no icon font of a theme is expected to have, because they
+# are somebody's logo. Their codepoints are not in Segoe Fluent Icons either, so the
+# font falls back to the Nerd Font and the logo is the right one.
+LOGOS = {"arch"}
+
 # Comments name glyphs while explaining them, so they come off first. Without
 # this, a file documenting why it does NOT use a glyph would be reported as
 # using it.
@@ -70,7 +75,55 @@ def tracked(pattern: str) -> list[str]:
     return [line for line in out.stdout.splitlines() if line]
 
 
+def inside_functions() -> dict[str, set[str]]:
+    """Which glyphs each function of Icons can answer with.
+
+    `Icons.volumeGlyph(...)` in a theme draws one of four, and all four need a place
+    in its icons.json.
+    """
+    text = COMMENT.sub("", (SHELL / "Icons.qml").read_text())
+    glyphs = set(re.findall(r"property string (\w+): root\.glyph\(", text))
+    heads = list(re.finditer(r"^    function (\w+)\(", text, re.M))
+    bodies = {
+        h.group(1): text[h.end():text.index("\n    }", h.end())] for h in heads
+    }
+
+    def reach(name: str, seen: frozenset[str]) -> set[str]:
+        found = set()
+        for ref in re.findall(r"\broot\.(\w+)", bodies[name]):
+            if ref in glyphs:
+                found.add(ref)
+            elif ref in bodies and ref not in seen:
+                found |= reach(ref, seen | {ref})
+        return found
+
+    return {name: reach(name, frozenset({name})) for name in bodies}
+
+
+def drawn(files: list[Path], base: Path) -> dict[str, set[str]]:
+    functions = inside_functions()
+    used: dict[str, set[str]] = {}
+    for qml in files:
+        for match in GLYPH.finditer(COMMENT.sub("", qml.read_text())):
+            name = match.group(1)
+            if name in NOT_A_GLYPH:
+                continue
+            for glyph in functions.get(name, {name}):
+                used.setdefault(glyph, set()).add(str(qml.relative_to(base)))
+    return used
+
+
 def main() -> int:
+    # What the core hands a theme to draw: the rows of the settings, the state of the
+    # network, what the volume was just set to.
+    core = drawn([REPO / f for f in tracked("quickshell/*.qml")
+                  if "/themes/" not in f and not f.endswith("/Icons.qml")], SHELL)
+    if len(core) < 20:
+        fail(f"only {len(core)} glyph(s) found in the core -- the sweep is broken")
+        return 1
+    for logo in LOGOS:
+        core.pop(logo, None)
+
     # Through git ls-files and not a directory walk, for the reason
     # tests/qml-lint.sh records: a worktree left under the checkout is a whole
     # second copy of the repository.
@@ -95,16 +148,7 @@ def main() -> int:
             failures += 1
             continue
 
-        used: dict[str, set[str]] = {}
-        for qml in sorted(theme_dir.rglob("*.qml")):
-            text = COMMENT.sub("", qml.read_text())
-            for match in GLYPH.finditer(text):
-                name = match.group(1)
-                if name in NOT_A_GLYPH:
-                    continue
-                used.setdefault(name, set()).add(
-                    str(qml.relative_to(theme_dir))
-                )
+        used = drawn(sorted(theme_dir.rglob("*.qml")), theme_dir)
 
         # The floor every other check here has: an assertion over an empty set
         # is not an assertion. A theme whose files moved out from under the
@@ -116,6 +160,9 @@ def main() -> int:
             )
             failures += 1
             continue
+
+        for name, where in core.items():
+            used.setdefault(name, set()).update(where)
 
         checked += 1
         missing = sorted(name for name in used if name not in mapped)

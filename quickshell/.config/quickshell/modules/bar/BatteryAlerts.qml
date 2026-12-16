@@ -21,44 +21,16 @@ pragma Singleton
 
 import Quickshell
 
-// WHY THIS IS A SINGLETON AND NOT A PROPERTY ON A WIDGET, which is the whole
-// reason the file exists. shell.qml builds a Bar per screen -- `Variants {
-// model: Screens.barScreens }` -- and every Bar carries its own SystemBattery
-// and its own PeripheralBattery. The "already warned about this one" state
-// used to live inside each of them: `property var alerted: ({})` in the
-// peripheral widget, `property bool warned: false` in the system one. Two bars
-// therefore meant two copies of that state, two copies that had never heard of
-// each other, and two `notify-send --urgency=critical` for one mouse going
-// flat.
+// ONE PER SHELL, and that is the point: there is a bar per screen, and when each of
+// them remembered what it had warned about, a flat mouse was announced once per
+// monitor -- with notifications that stay until somebody dismisses them.
 //
-// AND CRITICAL NOTIFICATIONS DO NOT EXPIRE -- see the header of
-// NotificationCard.qml, where that is deliberate and right. So the duplicate
-// does not fade out a few seconds later: both cards sit on the screen until
-// both are dismissed by hand, and the second one says exactly what the first
-// one said.
-//
-// THE READINGS STILL COME FROM THE WIDGETS. They are the ones with a UPower
-// device list and a file full of AirPods percentages, and moving all of that
-// in here would be a much larger change to fix a much smaller thing. What
-// moves is the decision and the sending. Being called twice with the same
-// reading, once per bar, is the normal case and the second call is a no-op --
-// which is precisely the point.
-//
-// A SINGLETON IS BUILT ONCE PER SHELL PROCESS, so this state also survives a
-// monitor being unplugged and its bar being destroyed. The old per-widget flag
-// did not: losing the bar re-armed the warning for a battery that was still
-// just as flat.
+// The readings come from Batteries.qml. This decides when one of them is worth
+// interrupting somebody for, and says so.
 
 Singleton {
     id: root
 
-    // WHEN TO SHOUT, ONE DECISION FOR BOTH WIDGETS. The two files already
-    // agreed on these two numbers -- 15 and 20, written out twice -- so there
-    // is nothing to reconcile here, only somewhere to say it once. What stays
-    // in each widget is `warnBelow`, the point at which the reading merely
-    // goes amber: that one they disagree about on purpose (30 for a
-    // peripheral, 25 for the machine) because it is a matter of taste about
-    // colour rather than a decision to interrupt somebody.
     readonly property int alertBelow: 15
 
     // Higher than alertBelow on purpose. A battery sitting exactly on the

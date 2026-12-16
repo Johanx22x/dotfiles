@@ -86,6 +86,34 @@ Singleton {
         return list.find(p => p.isPlaying) ?? list[0];
     }
 
+    // ---------------- The one to show ----------------
+
+    readonly property bool playing: root.active?.isPlaying ?? false
+    readonly property string title: root.active?.trackTitle ?? ""
+    readonly property string performer: root.artist(root.active?.trackArtist ?? "")
+    readonly property string app: root.active?.identity ?? ""
+
+    // A live stream has no next, and a browser tab often has neither: a control for
+    // something the player refuses is to be shown as unavailable.
+    readonly property bool canPrevious: root.active?.canGoPrevious ?? false
+    readonly property bool canNext: root.active?.canGoNext ?? false
+    readonly property bool canToggle: root.active?.canTogglePlaying ?? false
+
+    function previous(): void {
+        if (root.canPrevious)
+            root.active.previous();
+    }
+
+    function next(): void {
+        if (root.canNext)
+            root.active.next();
+    }
+
+    function toggle(): void {
+        if (root.canToggle)
+            root.active.togglePlaying();
+    }
+
     // ---- WHERE A PICTURE FOR THIS TRACK CAN BE FOUND ----
     //
     // Zen publishes title, album and artist over MPRIS but not mpris:artUrl

@@ -126,6 +126,7 @@ import qs
 // AND THE HOST MODULES ONLY A THEME REACHES FOR -- see keptInScope below,
 // which is what this import is for and why it is not decoration.
 import qs.modules.bar
+import qs.modules.clock
 
 Singleton {
     id: root
@@ -324,29 +325,16 @@ Singleton {
 
     // THE HOST MODULES A THEME IMPORTS AND NOTHING ELSE DOES, HELD IN SCOPE.
     //
-    // The startup scan that decides which directories become modules follows
-    // the imports out of shell.qml, so a host module whose only importer is a
-    // theme is a directory the scan reaches only if that theme is on the import
-    // list -- and `import qs.modules.bar` from inside a theme it never reached
-    // fails with "module is not installed" at the moment the widget that wanted
-    // it is drawn. modules/bar is exactly that: one singleton, BatteryAlerts,
-    // read by the bar's two battery widgets and by nothing in the host.
+    // The startup scan that decides which directories become modules follows the
+    // imports out of shell.qml, so a host module whose only importer is a theme may
+    // never be reached, and then `import qs.modules.clock` fails with "module is not
+    // installed" at the moment the widget that wanted it is drawn. This line is the
+    // host saying which modules are part of the seam, rather than leaving it to who
+    // happened to import what, and the next one a theme reaches for belongs on it.
     //
-    // shell.qml importing themes/genesis/bar would now cover THIS theme by
-    // accident -- deleting the line below and loading the tree comes up clean,
-    // measured. It stays because the accident is the whole problem. A theme
-    // dropped into themes/ by hand is not on that import list and a theme that
-    // drops the two battery widgets stops importing modules/bar at all, and in
-    // either case the next theme to reach for it would find it gone. This line
-    // is the host saying which modules are part of the seam rather than leaving
-    // it to who happened to import what, and the next host module a theme
-    // reaches for belongs on it.
-    //
-    // NOTHING IS STARTED BY BEING NAMED. BatteryAlerts is thresholds and
-    // formatting -- no timer, no process, no connection -- so building it early
-    // costs one object and changes nothing. A module that DID start something
-    // would want the `armed` treatment shell.qml gives the services instead.
-    readonly property var keptInScope: [BatteryAlerts]
+    // Being named starts nothing beyond building the object. A module that has work to
+    // do from the start wants the `armed` treatment shell.qml gives the services.
+    readonly property var keptInScope: [BatteryAlerts, Time]
 
     // THE URL OF ONE FILE INSIDE THE CURRENT THEME, which is the only thing
     // this singleton is asked for at runtime. `file` is a path relative to the
