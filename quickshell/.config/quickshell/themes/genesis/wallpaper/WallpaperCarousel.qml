@@ -1,5 +1,5 @@
-// The wallpaper carousel: one fullscreen sheet with the whole collection on a
-// curve, the one you would apply in the middle of it.
+// The wallpaper carousel: one fullscreen sheet with the collection in a strip
+// across it, the one you would apply open in the middle.
 //
 // IT REPLACES THREE THINGS AT ONCE, and that is the point of it. There used to
 // be two keybinds that changed the wallpaper without showing it -- SUPER +
@@ -9,30 +9,31 @@
 // you SEE the picture at the size it is about to be shown at. A wallpaper is
 // chosen by looking; this is the surface that lets you look.
 //
-// THE SHAPE IS A COVERFLOW and not a grid, which is the other obvious answer
-// and is the one the settings window used to carry. A grid answers "which of
-// these fifty is applied" -- it shows many small pictures at once. This
-// answers "what do I want next", which is a question you take one picture at a
-// time: the centred card is as large as the sheet can afford, its neighbours
-// are legible enough to aim at, and the rest of the collection is implied by
-// the fan running off both edges.
+// THE SHAPE IS A STRIP OF SLICES and not a grid, which is the other obvious
+// answer and is the one the settings window used to carry. A grid answers
+// "which of these fifty is applied" -- it shows many small pictures at once.
+// This answers "what do I want next", which is a question you take one picture
+// at a time: the centred card is as large as the sheet can afford, and its
+// neighbours are the same picture-height cut down to a tall slice. It was a
+// coverflow before, whose cards shrank and overlapped; here every card keeps
+// its height and only the WIDTH changes, so nothing covers anything.
 //
 // WHAT IT COSTS TO HAVE OPEN, because the answer was not obvious and is worth
 // keeping. Nearly all of the work that used to be here was self-inflicted --
 // decoding 4K originals to fill card-sized thumbnails, a live layer per card
 // feeding the corner mask, and playing the 4K wallpaper itself. See the
-// thumbnail cache in Config and the shared mask below.
+// thumbnail cache in Config and the mask in the delegate.
 //
 // EVERY CARD YOU CAN SEE MOVES, by flipping through JPEGs, and that is the one
 // design decision here that was settled by measurement rather than by argument,
 // so the measurements stay. It used to be a QtMultimedia MediaPlayer playing a
 // small h264 copy of the wallpaper -- on the centred card alone, because a
-// second player was unaffordable -- and stepping through the fan was not
+// second player was unaffordable -- and stepping through the strip was not
 // fluid.
 //
 // Measured on THIS machine -- an RTX 5070 on driver 610.57.04, where
 // qt6-multimedia-ffmpeg decodes through NVDEC -- against the wallpapers in this
-// collection. Five cards at 819x461 on a 2560x1440 surface, the fan under a
+// collection. Five cards at 819x461 on a 2560x1440 surface, the strip under a
 // continuous animation, frame pacing from a FrameAnimation, CPU from /proc:
 //
 //   five still cards, nothing moving        5.1% of a core   306 MB
@@ -55,7 +56,7 @@
 // `cuda-EvtHandlr` threads burning a flat 3.2% of a core doing nothing, and
 // 412 MB of VRAM, for as long as a player exists. On Intel or AMD that would be
 // VA-API and those threads would not be there; this tax is specific to this
-// machine. What made the fan stutter was CONSTRUCTION: building or destroying a
+// machine. What made the strip stutter was CONSTRUCTION: building or destroying a
 // player costs 250 to 466 ms with a third of it on the GUI thread, and
 // re-pointing an existing one at another file is just as expensive, because Qt
 // rebuilds the decoder either way. Five players kept permanently alive were
@@ -75,7 +76,7 @@
 // only one. Frames cost what they draw: five cards flipping is 29.8% of a core
 // against one card's 9.7%, but 320 MB of RSS against 311, and the rows above
 // say plainly that nothing arrives late either way -- five cards flipping WHILE
-// stepping through the fan was 0.26% late frames and a p99 of 19 ms. A picker
+// stepping through the strip was 0.26% late frames and a p99 of 19 ms. A picker
 // whose four other pictures are frozen is answering the question worse than it
 // needs to, and it is no longer paying for the privilege.
 //
@@ -89,17 +90,13 @@
 // costs are the same at any refresh rate; there are simply 2.75x more frames
 // here.
 //
-// A PathView AND NOT A HAND-ROLLED ROW OF TRANSFORMS. The scale, the stacking
-// order, the fade at the ends and the drop along the arc are all one
-// interpolation along a path, which is what PathAttribute is for. Doing it by
-// hand means writing that interpolation again, badly, in five bindings per
-// card.
+// A PathView AND NOT A HAND-ROLLED ROW. The width, the position and the fade at
+// the ends are all one interpolation along a path, which is what PathAttribute
+// is for. Doing it by hand means writing that interpolation again, badly.
 //
-// GLASS, LIKE THE POWER MENU AND THE CHEATSHEET. Theme.glass() and not an
-// alpha picked here: the blur rule in the compositor config ignores anything
-// below Theme.glassAlpha, so a hand-picked value falls out of the blur
-// entirely and the sheet goes from frosted wallpaper to a flat tint over
-// perfectly sharp windows.
+// A SCRIM AND NOT Theme.glass(), unlike the power menu and the cheatsheet. The
+// glass follows the desktop's opacity setting, and at 0.95 it hides the one
+// thing worth having behind a wallpaper picker: the wallpaper. See scrimAlpha.
 
 import Quickshell
 import Quickshell.Io
@@ -116,27 +113,34 @@ PanelWindow {
     // The ShellScreen this carousel belongs to, from Variants in shell.qml.
     required property var modelData
 
-    // ---------------- The card ----------------
+    // ---------------- The strip ----------------
     //
-    // A CARD IS A SCALE MODEL OF THE MONITOR, so its aspect comes from the
-    // screen rather than from a number here. The reference this was built from
-    // showed portrait phone wallpapers; cropping a 16:9 desktop wallpaper into
-    // a portrait card would be showing you a picture that is not the one you
-    // are choosing.
+    // EVERYTHING IS A SHARE OF THE STRIP'S WIDTH, so one set of proportions
+    // serves a landscape and a portrait monitor. The open card and the four
+    // slices with their four gaps add up to the whole strip.
+    //
+    // THE OPEN CARD IS A SCALE MODEL OF THE MONITOR, so its aspect comes from
+    // the screen: a 16:9 wallpaper is shown whole in it. The slices share its
+    // height, and so show the middle of the same picture at the same size.
     readonly property real screenAspect: (root.modelData?.width ?? 16) / (root.modelData?.height ?? 9)
 
-    // Height-driven, then capped against the width. The height is what leaves
-    // room for the name under the fan; the cap is what keeps an ultrawide
-    // monitor from producing a centre card so wide that its neighbours are
-    // pushed off screen.
-    readonly property int cardWidth: Math.round(Math.min(
-        (root.modelData?.height ?? 1080) * 0.32 * root.screenAspect,
-        (root.modelData?.width ?? 1920) * 0.34))
+    readonly property int stripWidth: Math.round((root.modelData?.width ?? 1920) * 0.94)
+    readonly property int cardWidth: Math.round(root.stripWidth * 0.52)
     readonly property int cardHeight: Math.round(root.cardWidth / root.screenAspect)
+    readonly property int cardGap: Math.round(root.stripWidth * 0.0085)
+    readonly property int sliceWidth: Math.round((root.stripWidth - root.cardWidth) / 4 - root.cardGap)
 
-    // How much is cut off each corner. On the carousel and not on the card,
-    // because the mask that does the cutting is shared by every card -- see
-    // cardMask below.
+    // From one slice to the next, and from the open card to the first of them.
+    readonly property int sliceStep: root.sliceWidth + root.cardGap
+    readonly property int centreStep: Math.round((root.cardWidth + root.sliceWidth) / 2) + root.cardGap
+
+    // Seven slots: five to look at, and one past each end to fade through.
+    readonly property int slots: 7
+
+    readonly property real sliceOpacity: 0.7
+    readonly property real scrimAlpha: 0.55
+
+    // How much is cut off each corner.
     readonly property int cardRadius: Theme.cardRadius - 6
 
     // ---------------- The collection ----------------
@@ -162,7 +166,7 @@ PanelWindow {
     // it looks like it costs nothing and it bumps on EVERY opening -- the open
     // calls refreshWallpaperThumbs() and the process bumps when it exits
     // whether it wrote a file or not. Measured offscreen on Qt 6.11.2, on a
-    // fan of eight already up and settled: with the revision in the entry, the
+    // strip of eight already up and settled: with the revision in the entry, the
     // bump rebuilt 8 of 8 delegates and re-set 8 of 8 image sources, which is
     // a flash on screen every time the carousel is opened. Without it, 0 and
     // 0. The cache tells the CARDS it has changed, in the delegate's
@@ -226,6 +230,15 @@ PanelWindow {
             return false;
 
         root.listing = listing;
+
+        // A SHORT COLLECTION GOES ROUND MORE THAN ONCE. PathView spreads fewer
+        // items than slots evenly over the whole path, which would land them
+        // between the positions the strip is drawn at. The strip is a loop
+        // anyway, so repeating the list fills it. `count` is of cards.
+        const once = out.length;
+        while (once > 0 && out.length < root.slots)
+            out.push(...out.slice(0, once));
+
         root.entries = out;
         return true;
     }
@@ -311,7 +324,7 @@ PanelWindow {
     // you have to do is find your way back.
     //
     // positionViewAtIndex and not `currentIndex = i`: the second animates the
-    // whole fan past you at open time, which is a lot of movement to say
+    // whole strip past you at open time, which is a lot of movement to say
     // "nothing has changed yet".
     function revealCurrent(): void {
         if (root.currentPath === "")
@@ -334,7 +347,7 @@ PanelWindow {
     // their JPEGs took, and five timers would not make them any more organic
     // than they already are. What five timers WOULD buy is five wakeups at
     // fifteen hertz to do the work of one, on a surface that is trying to spend
-    // its budget on the fan.
+    // its budget on the strip.
     //
     // Gated on the window and nothing finer. A tick with no video on screen
     // walks five delegates and returns, fifteen times a second, which is
@@ -389,8 +402,6 @@ PanelWindow {
 
     color: "transparent"
 
-    // WHERE THE BLUR GOES, ASKED FOR BY THE SURFACE ITSELF.
-
     Connections {
         target: WallpaperState
 
@@ -416,7 +427,7 @@ PanelWindow {
         width: root.modelData?.width ?? 0
         height: root.modelData?.height ?? 0
 
-        color: Theme.glass(Theme.surface)
+        color: Qt.alpha(Theme.surface, root.scrimAlpha)
 
         Behavior on color {
             ColorAnimation { duration: Theme.recolorDuration }
@@ -447,14 +458,14 @@ PanelWindow {
             event.accepted = true;
         }
 
-        // The empty space dismisses. It sits BELOW the fan in the file, so the
+        // The empty space dismisses. It sits BELOW the strip in the file, so the
         // cards' own MouseAreas take their clicks first.
         MouseArea {
             anchors.fill: parent
             onClicked: WallpaperState.close()
         }
 
-        // The wheel walks the fan. PathView has no wheel handling of its own
+        // The wheel walks the strip. PathView has no wheel handling of its own
         // -- it is the flicking, not the scrolling, that it implements -- and
         // there is nothing underneath this to catch what it drops either: the
         // view is `interactive: false` a few lines down, so there is no
@@ -475,14 +486,14 @@ PanelWindow {
         // angleDelta.x > 0` with `else` meaning "go back", so every wheel
         // event carrying no angle at all took the else: measured with
         // qmltestrunner, feeding the old handler a zero-delta wheel event
-        // moved the fan one card BACKWARDS. Those events are ordinary rather
+        // moved the strip one card BACKWARDS. Those events are ordinary rather
         // than theoretical -- a device that reports a continuous scroll fills
         // in pixelDelta and leaves angleDelta at zero, and the phase events
         // that begin and end a touchpad gesture carry no delta on either.
         //
         // So the angle is read first and the pixels stand in for it, exactly
         // as ScrollList does, and a nonzero step is required in one direction
-        // or the other before the fan moves at all. Down or right is forward;
+        // or the other before the strip moves at all. Down or right is forward;
         // the vertical axis decides when both report, which is the one thing
         // here that differs from the old test -- it consulted the horizontal
         // even when the vertical had already answered.
@@ -511,82 +522,13 @@ PanelWindow {
             }
         }
 
-        // ---------------- One mask, rendered once ----------------
-        //
-        // EVERY CARD IS THE SAME SIZE. The fan's perspective is a transform --
-        // scale, not geometry -- so the rounded rectangle that cuts the corners
-        // off a card is identical for all seven of them, and there is no reason
-        // for seven copies of it.
-        //
-        // AND IT COST A GREAT DEAL MORE THAN SEVEN RECTANGLES. Measured with
-        // the carousel open and NOTHING moving: 24% of a core with a live
-        // layer per card, 7% -- the shell's idle -- without them. Two live
-        // layers and an effect per card keep marking each other dirty, so the
-        // whole screen re-rendered at the refresh rate to draw a picture that
-        // was not changing.
-        //
-        // A ShaderEffectSource with live: false is what breaks that: it renders
-        // its source once, hands the same texture to all seven cards for ever
-        // after, and asks for nothing else until the geometry changes. The
-        // source Rectangle is hidden -- hideSource -- and the texture is the
-        // only thing that survives.
-        Item {
-            id: maskShape
-
-            width: root.cardWidth
-            height: root.cardHeight
-            visible: false
-
-            Rectangle {
-                anchors.fill: parent
-                radius: root.cardRadius
-                antialiasing: true
-                color: "black"
-            }
-        }
-
-        ShaderEffectSource {
-            id: cardMask
-
-            sourceItem: maskShape
-            width: root.cardWidth
-            height: root.cardHeight
-            hideSource: true
-            live: false
-            visible: false
-
-            // RENDERED ONCE IS NOT RENDERED FOR EVER, and this is the bill for
-            // `live: false`. Hiding the sheet destroys its layer surface and
-            // with it the scene graph resources behind it -- this texture
-            // included -- and a source that is not live never asks for another
-            // one. The mask came back EMPTY on the second opening, and an
-            // empty mask means MultiEffect cuts away everything it is given:
-            // cards with a border and a name and no picture inside them.
-            //
-            // So it is scheduled on every opening, and on the two other things
-            // that can change under it: a different monitor, and so a
-            // different card size.
-            onWidthChanged: cardMask.scheduleUpdate()
-            onHeightChanged: cardMask.scheduleUpdate()
-            Component.onCompleted: cardMask.scheduleUpdate()
-
-            Connections {
-                target: WallpaperState
-
-                function onIsOpenChanged(): void {
-                    if (WallpaperState.isOpen)
-                        cardMask.scheduleUpdate();
-                }
-            }
-        }
-
         PathView {
             id: view
 
             anchors.fill: parent
 
             model: root.entries
-            pathItemCount: 7
+            pathItemCount: root.slots
             // The centre of the path is where the current item sits, always.
             // StrictlyEnforceRange is what makes "current" and "in the middle"
             // the same thing rather than two states that drift apart.
@@ -599,102 +541,88 @@ PanelWindow {
             // dismiss" working. An interactive PathView takes the press over
             // the whole sheet -- it fills it -- and the MouseArea underneath
             // never hears the click that was meant to close the carousel. The
-            // wheel above and the arrow keys are the ways through the fan;
+            // wheel above and the arrow keys are the ways through the strip;
             // dragging a row of pictures with the mouse is not one anybody
             // reaches for on a desktop.
             interactive: false
 
-            // Deliberately shorter than Theme.animDuration. The fan has to keep
+            // Deliberately shorter than Theme.animDuration. The strip has to keep
             // up with the key rather than accompany it: at the interface's
             // standard 220 ms, holding an arrow down feels like dragging the
             // carousel behind the cursor. The same number, and the same reason,
-            // as the strip this replaces.
+            // as the launcher strip this replaces.
             highlightMoveDuration: 90
 
-            // The curve the cards ride: a shallow arc, widest in the middle,
-            // fading out at both ends.
+            // The line the cards ride, one node per slot: 1/7 of the path
+            // apart, with the open card at 0.5.
             //
-            // THE FADE AT THE ENDS IS NOT DECORATION. pathItemCount is 7, so a
-            // card has to be created and destroyed somewhere; at full opacity
-            // that happens as a pop. The two outermost nodes are at zero
-            // opacity AND past the edge of the screen, which spends two of the
-            // seven slots on making the appearance invisible and leaves five
-            // cards to look at.
+            // THE GAP STAYS THE SAME WHILE THE STRIP MOVES, and that falls out
+            // of the geometry: between two nodes the widths and the positions
+            // are both linear, so as one card closes by some amount its
+            // neighbour opens by exactly that much.
             //
-            // EVERY CARD YOU CAN SEE IS FULLY OPAQUE, and the five on screen
-            // are the whole of that. The first version faded the outer ones to
-            // 0.5 and 0.85 for depth, and what depth actually looked like was
-            // the card BEHIND showing through the card in front, because the
-            // cards overlap by design. Distance is said with size and with the
-            // stacking order; transparency in a stack of overlapping
-            // photographs only ever says "broken". The ramp to zero survives
-            // only in the segment that runs off the edge of the screen.
+            // THE FADE AT THE ENDS IS NOT DECORATION. A card has to be created
+            // and destroyed somewhere, and at full opacity that is a pop. The
+            // slot past each end is at zero, so it happens unseen.
             //
-            // PathPercent on every node because the segments are NOT the same
-            // length -- the fan is tighter at the edges than in the middle --
-            // and without it PathView spaces the cards by path length and they
-            // land between the nodes instead of on them.
-            //
-            // FIVE CARDS ON SCREEN AND BOTH ENDS OFF IT. The seven slots are
-            // five to look at plus two that live past the edge, where a card
-            // is created and destroyed out of sight instead of popping into
-            // existence in front of you. They were only just outside before,
-            // at -0.03 and 1.03, which on a portrait monitor -- where a card
-            // is a third of the width of the screen -- left a sliver of each
-            // one clipped against the frame: seven cards visible, two of them
-            // cut. -0.2 and 1.2 clears them on any shape of monitor.
-            //
-            // THE GAPS BETWEEN THE OTHER FIVE ARE MEASURED FROM THE CARDS, not
-            // chosen for the look of the numbers: each node sits far enough
-            // from its neighbour that the smaller card is covered by about a
-            // seventh of its width and no more, and the outermost pair sits
-            // far enough in to leave a clear margin down each side. The first
-            // attempt spaced the seven evenly and the cards either side of the
-            // centre came out a third hidden, which is a picture you cannot
-            // judge and a target you cannot aim at.
+            // PathPercent on every node because the segments are not the same
+            // length, and without it PathView spaces cards by path length and
+            // they land between the nodes instead of on them.
             path: Path {
-                startX: view.width * -0.2
-                startY: view.height * 0.52
+                id: strip
 
-                PathAttribute { name: "itemScale"; value: 0.34 }
-                PathAttribute { name: "itemOpacity"; value: 0.0 }
-                PathAttribute { name: "itemZ"; value: 0 }
+                readonly property real midX: view.width / 2
+                readonly property real midY: view.height / 2
+                readonly property real nearX: root.centreStep
+                readonly property real farX: root.centreStep + root.sliceStep
+                readonly property real goneX: root.centreStep + root.sliceStep * 2
+                readonly property real endX: root.centreStep + root.sliceStep * 2.5
 
-                PathLine { x: view.width * 0.10; y: view.height * 0.507 }
-                PathPercent { value: 1 / 6 }
-                PathAttribute { name: "itemScale"; value: 0.44 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 1 }
+                startX: strip.midX - strip.endX
+                startY: strip.midY
 
-                PathLine { x: view.width * 0.265; y: view.height * 0.487 }
-                PathPercent { value: 2 / 6 }
-                PathAttribute { name: "itemScale"; value: 0.66 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 2 }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: 0 }
 
-                PathLine { x: view.width * 0.5; y: view.height * 0.47 }
-                PathPercent { value: 3 / 6 }
-                PathAttribute { name: "itemScale"; value: 1.0 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 3 }
+                PathLine { x: strip.midX - strip.goneX; y: strip.midY }
+                PathPercent { value: 0.5 - 3 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: 0 }
 
-                PathLine { x: view.width * 0.735; y: view.height * 0.487 }
-                PathPercent { value: 4 / 6 }
-                PathAttribute { name: "itemScale"; value: 0.66 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 2 }
+                PathLine { x: strip.midX - strip.farX; y: strip.midY }
+                PathPercent { value: 0.5 - 2 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: root.sliceOpacity }
 
-                PathLine { x: view.width * 0.90; y: view.height * 0.507 }
-                PathPercent { value: 5 / 6 }
-                PathAttribute { name: "itemScale"; value: 0.44 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 1 }
+                PathLine { x: strip.midX - strip.nearX; y: strip.midY }
+                PathPercent { value: 0.5 - 1 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: root.sliceOpacity }
 
-                PathLine { x: view.width * 1.2; y: view.height * 0.52 }
+                PathLine { x: strip.midX; y: strip.midY }
+                PathPercent { value: 0.5 }
+                PathAttribute { name: "itemWidth"; value: root.cardWidth }
+                PathAttribute { name: "itemOpacity"; value: 1 }
+
+                PathLine { x: strip.midX + strip.nearX; y: strip.midY }
+                PathPercent { value: 0.5 + 1 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: root.sliceOpacity }
+
+                PathLine { x: strip.midX + strip.farX; y: strip.midY }
+                PathPercent { value: 0.5 + 2 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: root.sliceOpacity }
+
+                PathLine { x: strip.midX + strip.goneX; y: strip.midY }
+                PathPercent { value: 0.5 + 3 / root.slots }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: 0 }
+
+                PathLine { x: strip.midX + strip.endX; y: strip.midY }
                 PathPercent { value: 1 }
-                PathAttribute { name: "itemScale"; value: 0.34 }
-                PathAttribute { name: "itemOpacity"; value: 0.0 }
-                PathAttribute { name: "itemZ"; value: 0 }
+                PathAttribute { name: "itemWidth"; value: root.sliceWidth }
+                PathAttribute { name: "itemOpacity"; value: 0 }
             }
 
             delegate: Item {
@@ -705,21 +633,17 @@ PanelWindow {
 
                 readonly property bool centred: card.index === view.currentIndex
 
-                width: root.cardWidth
-                height: root.cardHeight
-
                 // The attached values are undefined for an item that has been
-                // pushed off the path, and an undefined scale is a card drawn
-                // at full size in the top left corner.
-                scale: card.PathView.onPath ? card.PathView.itemScale : 0
+                // pushed off the path.
+                width: card.PathView.onPath ? card.PathView.itemWidth : root.sliceWidth
+                height: root.cardHeight
                 opacity: card.PathView.onPath ? card.PathView.itemOpacity : 0
-                z: card.PathView.onPath ? card.PathView.itemZ : 0
                 visible: card.PathView.onPath
 
                 // Set when the thumbnail turned out not to exist, which drops
                 // this card back to the wallpaper itself. Reset when the card
                 // is handed a different wallpaper: the delegates are recycled
-                // as the fan turns, and a card that inherited this flag would
+                // as the strip turns, and a card that inherited this flag would
                 // load a 4K original for a thumbnail that is perfectly fine.
                 property bool thumbMissing: false
 
@@ -779,6 +703,52 @@ PanelWindow {
                     }
                 }
 
+                // ONE MASK PER CARD, because the width is the card's own while
+                // it opens. NOT LIVE, and that is a measurement: a live layer
+                // per card was 24% of a core with nothing moving, against 7%
+                // without, because the layers kept marking each other dirty.
+                // This renders when the size changes and at no other time.
+                //
+                // Scheduled on every opening too: hiding the sheet destroys
+                // the texture, and a source that is not live never asks for
+                // another. An empty mask cuts the whole picture away.
+                Item {
+                    id: maskShape
+
+                    anchors.fill: parent
+                    visible: false
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: root.cardRadius
+                        antialiasing: true
+                        color: "black"
+                    }
+                }
+
+                ShaderEffectSource {
+                    id: cardMask
+
+                    anchors.fill: parent
+                    sourceItem: maskShape
+                    hideSource: true
+                    live: false
+                    visible: false
+
+                    onWidthChanged: cardMask.scheduleUpdate()
+                    onHeightChanged: cardMask.scheduleUpdate()
+                    Component.onCompleted: cardMask.scheduleUpdate()
+
+                    Connections {
+                        target: WallpaperState
+
+                        function onIsOpenChanged(): void {
+                            if (WallpaperState.isOpen)
+                                cardMask.scheduleUpdate();
+                        }
+                    }
+                }
+
                 Image {
                     id: picture
 
@@ -795,10 +765,9 @@ PanelWindow {
                     }
                     fillMode: Image.PreserveAspectCrop
                     // Decoded at the size the CENTRE card is drawn at, and not
-                    // at the size this one happens to be: the scale is a
-                    // transform, so a card that shrinks and grows again would
-                    // otherwise re-decode a 4K photograph on every step of the
-                    // fan.
+                    // at the size this one happens to be: a slice that opens
+                    // would otherwise re-decode its picture on every frame of
+                    // the way.
                     sourceSize.width: root.cardWidth
                     sourceSize.height: root.cardHeight
                     asynchronous: true
@@ -827,7 +796,7 @@ PanelWindow {
                     // different trap and the one advanceFrame guards below.
                     //
                     // So what is left is the decode. Caching is what keeps the
-                    // fan from decoding the same handful of stills over and
+                    // strip from decoding the same handful of stills over and
                     // over as it turns -- measured at roughly half the cost of
                     // the carousel with it on -- and a video's thumbnail is
                     // the one picture on this sheet that is not worth a cache
@@ -887,9 +856,9 @@ PanelWindow {
                 // what that was measured against.
                 //
                 // ON SCREEN IS NOT THE SAME AS ON THE PATH, and that distinction
-                // is the whole of the condition below. pathItemCount is 7 but
-                // only FIVE cards are ever visible: the two outermost nodes sit
-                // past the edge of the sheet at zero opacity, which is where a
+                // is the whole of the condition below. There are seven slots
+                // but only FIVE cards are visible at rest: the two outermost
+                // sit past the strip at zero opacity, which is where a
                 // delegate is created and destroyed out of sight. Those two are
                 // `PathView.onPath` and they are drawing nothing, so gating on
                 // onPath alone would quietly hand two invisible cards a JPEG
@@ -1064,7 +1033,7 @@ PanelWindow {
                     // still underneath is the picture until then.
                     visible: card.frameShown > 0
 
-                    // The same mask as the still, over the same shared texture.
+                    // The same mask as the still.
                     // ON THE PAIR AND NOT ON EACH, because the two Images are
                     // one picture that happens to be double buffered, and two
                     // mask passes to draw one card would be the second one
@@ -1139,7 +1108,7 @@ PanelWindow {
 
                 // A CARD THAT LEAVES THE SCREEN LETS GO OF ITS FRAMES. The
                 // sources are what hold two decoded pictures alive, and the
-                // fan is a conveyor -- every step pushes one card off each end
+                // strip is a conveyor -- every step pushes one card off each end
                 // -- so without this the two parked slots would each sit on a
                 // pair of full-size pictures nobody can see. Coming back starts
                 // again from 001, which is also where the still frame is, so
@@ -1147,7 +1116,7 @@ PanelWindow {
                 onPlayingChanged: {
                     // ASK FOR THE FIRST FRAME AT ONCE. The shared clock is up
                     // to a fifteenth of a second away, and a card that slides
-                    // into the fan and then visibly waits before it starts is
+                    // into the strip and then visibly waits before it starts is
                     // the kind of hitch this whole design exists to remove.
                     // This is what the per-card Timer's triggeredOnStart used
                     // to do.
@@ -1173,24 +1142,64 @@ PanelWindow {
                 // masked image and at the same radius, so the ring sits exactly
                 // on the cut edge.
                 //
-                // Every card gets a hairline, and that is not decoration: a
-                // dark photograph over a blurred dark desktop has no edge at
-                // all without one.
+                // ONLY THE OPEN CARD HAS ONE. A slice is told apart by its gaps.
                 Rectangle {
                     anchors.fill: parent
                     radius: root.cardRadius
                     color: "transparent"
                     antialiasing: true
 
-                    border.width: card.centred ? 3 : 1
-                    border.color: card.centred ? Theme.primary : Qt.alpha(Theme.outline, 0.6)
+                    border.width: 2
+                    border.color: Theme.primary
+                    opacity: card.centred ? 1 : 0
 
-                    Behavior on border.width {
+                    Behavior on opacity {
+                        NumberAnimation { duration: Theme.animDuration }
+                    }
+                }
+
+                // SAYS THE WALLPAPER IS A VIDEO, which a preview caught on a
+                // quiet moment does not. On the open card only: on a portrait
+                // monitor a slice is barely wider than the badge.
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 14
+
+                    width: liveRow.implicitWidth + 24
+                    height: liveRow.implicitHeight + 10
+                    radius: Math.min(10, height / 2)
+                    color: Qt.alpha(Theme.surfaceContainer, 0.8)
+
+                    opacity: card.centred && card.modelData.video ? 1 : 0
+                    visible: opacity > 0
+
+                    Behavior on opacity {
                         NumberAnimation { duration: Theme.animDuration }
                     }
 
-                    Behavior on border.color {
-                        ColorAnimation { duration: Theme.animDuration }
+                    Row {
+                        id: liveRow
+
+                        anchors.centerIn: parent
+                        spacing: 8
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Icons.play
+                            font.family: Theme.fontFamily
+                            font.pointSize: Theme.fontSize
+                            color: Theme.tertiary
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "LIVE"
+                            font.family: Theme.fontFamily
+                            font.pointSize: Theme.fontSize - 1
+                            font.weight: Font.Bold
+                            color: Theme.tertiary
+                        }
                     }
                 }
 
@@ -1203,9 +1212,8 @@ PanelWindow {
                     // is, and they are the same gesture people already use on a
                     // carousel: clicking one off to the side brings it to the
                     // middle, and clicking the one in the middle applies it.
-                    // The alternative -- apply whatever is clicked -- makes the
-                    // fan a minefield, since the neighbours are half covered by
-                    // the card you were aiming past.
+                    // The alternative -- apply whatever is clicked -- would
+                    // apply a picture you have only seen a slice of.
                     onClicked: {
                         if (card.centred)
                             root.apply(card.modelData);
@@ -1218,15 +1226,30 @@ PanelWindow {
 
         // ---------------- What you are looking at ----------------
         //
-        // Under the fan, and only for the centred card: the picture is the
+        // Under the strip, and only for the centred card: the picture is the
         // subject, and a name under every one of them would be a row of labels
         // competing with the photographs for the eye. The name is here to tell
         // two similar images apart and to be searchable in the folder later,
         // nothing more.
+        //
+        // ON A PILL OF ITS OWN, because the scrim lets the desktop through and
+        // text straight on top of it is at the mercy of the wallpaper.
+        Rectangle {
+            anchors.fill: caption
+            anchors.margins: -10
+            anchors.leftMargin: -18
+            anchors.rightMargin: -18
+            radius: 14
+            color: Qt.alpha(Theme.surfaceContainer, 0.8)
+            visible: caption.visible
+        }
+
         Column {
+            id: caption
+
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: Math.round(sheet.height * 0.47 + root.cardHeight / 2 + 28)
+            anchors.topMargin: Math.round((sheet.height + root.cardHeight) / 2 + 32)
 
             spacing: 4
             visible: root.count > 0
@@ -1245,7 +1268,7 @@ PanelWindow {
                 }
             }
 
-            // The one fact the fan cannot draw. Which wallpaper is on the
+            // The one fact the strip cannot draw. Which wallpaper is on the
             // desktop is not visible in a row of pictures -- the desktop is
             // behind the sheet, blurred -- and it is the difference between
             // "browse" and "go back to what I had".

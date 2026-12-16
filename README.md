@@ -489,8 +489,8 @@ all of them where `skwd-paper-bin` is missing. `wallpaper-switch engine
 mpvpaper` puts it back in charge.
 
 You pick one by looking at it. **SUPER + SHIFT + W** opens a fullscreen carousel
-of the collection — five cards at a time, the middle one large and, if it is a
-live wallpaper, playing. Enter applies, Escape leaves the desktop as it was. The
+of the collection — one wallpaper open in the middle, two tall slices of the next
+ones on each side, and every live one playing. Enter applies, Escape leaves the desktop as it was. The
 settings window keeps what is around the collection: which folder it is, how
 often it rotates by itself, and which wallpaper is on the desktop now.
 
@@ -512,7 +512,7 @@ wide, which is what the carousel flips through. **The carousel no
 longer decodes video at all.** A short clip and a media player were the previous
 design and the player was the cost: on this hardware it holds a CUDA context and
 412 MB of VRAM for as long as it exists and takes a quarter of a second to
-build, which is what made stepping through the fan stick. The measurements are
+build, which is what made stepping through it stick. The measurements are
 in `bin/.local/bin/wallpaper-switch`, beside the numbers they justify. All four
 are built in the background, skipped when they are already newer than their
 source, and swept when a wallpaper goes away.

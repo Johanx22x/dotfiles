@@ -366,9 +366,9 @@ declare -A BASELINE=(
     [shell:unused-imports]=0
     [shell:duplicate-property-binding]=0
 
-    # --- genesis: 156 warnings ----------------------------------------------
+    # --- genesis: 155 warnings ----------------------------------------------
     [genesis:unqualified]=125
-    [genesis:missing-property]=25
+    [genesis:missing-property]=24
     [genesis:unresolved-type]=0
     [genesis:uncreatable-type]=6
     [genesis:signal-handler-parameters]=0
