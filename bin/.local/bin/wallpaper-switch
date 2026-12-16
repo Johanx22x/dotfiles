@@ -49,7 +49,8 @@ if [[ -z "${WALLPAPER_DIR:-}" && -r "$DIR_STATE" ]]; then
     WALLPAPER_DIR="$(<"$DIR_STATE")"
 fi
 WALLPAPER_DIR="${WALLPAPER_DIR:-$DEFAULT_DIR}"
-STATE_FILE="$HOME/.cache/wallpaper-current"
+# Config.wallpaperCurrentPath is the same path on the shell's side.
+STATE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-current"
 MODE="${1:-next}"
 
 # ---- Transition ----

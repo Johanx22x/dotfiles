@@ -232,7 +232,7 @@ PanelWindow {
     FileView {
         id: stateFile
 
-        path: `${Quickshell.env("HOME")}/.cache/wallpaper-current`
+        path: Config.wallpaperCurrentPath
         // watchChanges only emits fileChanged(); reloading is the handler's
         // job. Without the reload this reads once at startup and then shows
         // whatever was applied when the shell launched.
