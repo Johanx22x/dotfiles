@@ -31,7 +31,7 @@
 // NO post_hook in config.toml for this template, and unlike most of the others
 // that is not a limitation: niri watches the files it includes and reloads
 // itself when one changes, so writing this file IS applying it. Hyprland needs
-// `hyprctl eval` from wallpaper-switch for the same effect.
+// `hyprctl eval` from desktop-colours for the same effect.
 //
 // primary and tertiary, the same pair and the same 45 degrees hypr-colors.lua
 // feeds to accent and accent2.

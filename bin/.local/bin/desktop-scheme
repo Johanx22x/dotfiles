@@ -34,13 +34,13 @@
 #                    library already writes for desktop-tweak and night-light.
 #                    This script writes it; the settings window reads it.
 #    everything else INDIRECTLY, and this is the whole design. Nothing here
-#                    renders a colour. `wallpaper-switch` asks this script two
+#                    renders a colour. `desktop-colours` asks this script two
 #                    questions -- `path` for the scheme file and `accent-args`
 #                    for the words that open the render -- and hands both
 #                    answers to matugen, which is what writes the generated
 #                    files.
-#                    So setting a scheme ends in `wallpaper-switch reapply` and
-#                    every consumer picks it up exactly as it does on a
+#                    So setting a scheme ends in `desktop-colours` and every
+#                    consumer picks it up exactly as it does on a
 #                    wallpaper change -- kitty by signal, niri by watching its
 #                    include, GTK and Zen at the next start.
 #
@@ -164,7 +164,7 @@ chosen() {
 }
 
 # THE WORDS THAT OPEN THE matugen COMMAND LINE, one per line, for
-# `wallpaper-switch` to read into an array. Everything after them -- the mode,
+# `desktop-colours` to read into an array. Everything after them -- the mode,
 # the quiet flag, the scheme import -- stays at that call site.
 #
 # WHERE THE ACCENTS COME FROM IS NOT A SETTING. It was one briefly: the picker
@@ -211,29 +211,29 @@ chosen() {
 # STILL ASKED FOR RATHER THAN SPELLED OUT AT THE CALL SITE. The division of
 # labour is what earns it: this script is the one that knows what the scheme
 # is, and `wallpaper-switch` is the one that knows WHICH image to colour from
-# -- a video is coloured from a cached frame, which is twenty lines over there.
+# -- a video is coloured from a cached frame -- and records it in a file.
 # Which words open the render is therefore this side's question, and this is
 # the seam anything with a say in the accent reaches it through.
 #
 # WHAT THIS TAKES IS A STILL IMAGE, ALWAYS, and the division above is what
 # guarantees it: `wallpaper-switch` computes `PALETTE_SOURCE` -- the video's
 # cached frame when the wallpaper is a video, the wallpaper itself when it is
-# not -- and passes THAT, never `TARGET`. Reading an image is now the first
+# not -- and records THAT, never `TARGET`. Reading an image is now the first
 # thing this function does rather than the last thing the render does, so the
 # order matters more than it did, and it is unchanged: the frame is extracted
-# at step 5 of that script, before `accent-args` is called at all. Handed an
+# there before the record is written. Handed an
 # mp4 anyway, matugen panics on `Unsupported(PathExtension)` and the `die`
 # below stops the run -- which is the correct answer to a caller that skipped
 # the extraction, not something to paper over with a second copy of it here.
 #
-# NOT A PURE READ ANY MORE, and it is still not a loop. `set` calls
-# `wallpaper-switch reapply`, `reapply` calls this, and this runs matugen in
+# NOT A PURE READ ANY MORE, and it is still not a loop. `set` runs
+# `desktop-colours`, that calls this, and this runs matugen in
 # `--dry-run` and returns -- the dry run writes nothing and calls nothing back.
 # What it costs is one extra matugen process per wallpaper change, measured at
 # 0.1 s on this collection.
 #
 # EVERY STEP IS FATAL, matching the `die` on the render itself in
-# wallpaper-switch and the reasoning written there: a palette that cannot be
+# desktop-colours and the reasoning written there: a palette that cannot be
 # generated leaves every application on the machine holding the wrong colours,
 # and an accent that quietly fell back to the unsnapped image colour would be
 # the same failure wearing the wrong palette instead of the old one.
@@ -305,29 +305,22 @@ accent_args() {
 # Applying
 # ---------------------------------------------------------------------------
 
-# THROUGH wallpaper-switch AND NOT BY CALLING matugen HERE. matugen has to be
-# handed an image, and working out which image that is means knowing that a
-# video is coloured from a cached frame instead -- `PALETTE_SOURCE` and
-# `frame_for` in wallpaper-switch, twenty lines of it. A second copy of that
-# reasoning is a second place for videos to be wrong.
+# THROUGH desktop-colours AND NOT BY CALLING matugen HERE, because a wallpaper
+# change has to end in exactly the same render. It reads the image
+# wallpaper-switch last recorded, so the wallpaper itself is not touched.
 #
-# There is no loop back into this script: `reapply` asks for `desktop-scheme
-# path`, and `path` reads a file and returns.
+# There is no loop back into this script: `desktop-colours` asks for
+# `desktop-scheme path` and `accent-args`, and both of those return.
 #
-# NOT FATAL, and the state file is written before this runs. If the re-render
-# fails -- no wallpaper set yet, matugen not installed -- the setting is still
-# set, and the next wallpaper change renders it. Saying so is the whole job
-# here; failing would be claiming the choice did not land when it did.
+# NOT FATAL, and the state file is written before this runs. If the render fails
+# -- no wallpaper set yet, matugen not installed -- the setting is still set, and
+# the next wallpaper change renders it. Saying so is the whole job here; failing
+# would be claiming the choice did not land when it did.
 rerender() {
-    local ws="$BIN_DIR/wallpaper-switch"
-    if [[ ! -x "$ws" ]]; then
-        warn "wallpaper-switch not found beside this script; nothing was re-rendered"
-        return 0
-    fi
-    if "$ws" reapply >/dev/null; then
-        note "palette: re-rendered from the current wallpaper"
+    if "$BIN_DIR/desktop-colours" >/dev/null; then
+        note "palette: rendered again from the current wallpaper"
     else
-        warn "the palette could not be re-rendered; it will follow at the next wallpaper change"
+        warn "the palette could not be rendered; it will follow at the next wallpaper change"
     fi
 }
 
@@ -419,7 +412,7 @@ case "$MODE" in
         ;;
 
     path)
-        # The seam wallpaper-switch uses. Defaults to the scheme in effect, so
+        # The seam desktop-colours uses. Defaults to the scheme in effect, so
         # the caller never has to know how that is stored.
         name="${2:-$(current)}"
         valid_name "$name" || die "not a scheme name: '$name'"
@@ -429,9 +422,9 @@ case "$MODE" in
         ;;
 
     accent-args)
-        # The seam wallpaper-switch renders through. It takes the image because
-        # working out WHICH image -- a video is coloured from a cached frame --
-        # is twenty lines that belong to that script and are not repeated here.
+        # The seam desktop-colours renders through. It takes the image because
+        # WHICH image -- a video is coloured from a cached frame -- is
+        # wallpaper-switch's answer, and is not worked out again here.
         (( $# >= 2 )) || die "accent-args needs the image matugen would read"
         accent_args "$2"
         ;;

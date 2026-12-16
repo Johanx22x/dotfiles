@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cursor-match - give the pointer the colour of the wallpaper.
 #
-#   cursor-match            resolve and apply -- what wallpaper-switch calls
+#   cursor-match            resolve and apply -- what desktop-colours calls
 #   cursor-match --dry-run  say what it would pick and change nothing
 #
 # ---- Why a lookup and not a render ----
@@ -71,7 +71,7 @@ PREFIX="Bibata-Material-"
 usage() {
     cat <<'EOF'
 Usage:
-  cursor-match            resolve and apply -- what wallpaper-switch calls
+  cursor-match            resolve and apply -- what desktop-colours calls
   cursor-match --dry-run  say what it would pick and change nothing
 EOF
 }
@@ -102,7 +102,7 @@ esac
 # every wallpaper change, including on a fresh clone where the cursor pack was
 # never installed and on a machine where somebody removed it. A wallpaper that
 # refuses to change because the pointer could not be recoloured would be a poor
-# trade -- see the same reasoning at the matugen step in wallpaper-switch,
+# trade -- see the same reasoning at the matugen step in desktop-colours,
 # which does treat its own failure as fatal because there is nothing left to
 # apply if the palette is missing.
 missing() {

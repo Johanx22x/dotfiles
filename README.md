@@ -454,8 +454,8 @@ it: pick your own. The default collection is `~/Pictures/wallpapers` — the
 installer creates it and then fails that step, by name, if nothing is in it —
 and the settings window can point it somewhere else.
 
-`wallpaper-switch` sets the wallpaper and runs matugen, which renders fourteen
-untracked files: two for kitty, one each for GTK 3 and GTK 4, Hyprland,
+`wallpaper-switch` sets the wallpaper and then runs `desktop-colours`, which has
+matugen render fourteen untracked files: two for kitty, one each for GTK 3 and GTK 4, Hyprland,
 **niri**, Qt, zathura, ranger, fastfetch, cship and the shell, and two for Zen.
 **One render carries both halves.** The scheme file is merged into it with
 `--import-json`, so a wallpaper change and a scheme change are the same
@@ -559,7 +559,8 @@ desktop-scheme path               # where the scheme file is
 ```
 
 Nothing in that script renders a colour. Setting a scheme ends in
-`wallpaper-switch reapply`, so the fourteen files are written again and every
+`desktop-colours`, the same render a wallpaper change ends in, so the fourteen
+files are written again without redrawing the wallpaper, and every
 consumer picks the change up exactly as it does on a wallpaper change — kitty by
 signal, niri by watching its include, GTK and Zen at the next start.
 
