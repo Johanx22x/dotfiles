@@ -7,6 +7,7 @@
 #   wallpaper-switch set PATH a specific one
 #   wallpaper-switch reapply  reapply the current one (handy after editing templates)
 #   wallpaper-switch still    freeze the current one to a still frame (see below)
+#   wallpaper-switch playing  exit 0 if a video is playing, 1 if not
 #   wallpaper-switch dir      print the collection's folder
 #   wallpaper-switch dir PATH use a different folder from now on
 #   wallpaper-switch thumbs   pre-build the thumbnail of every wallpaper, plus
@@ -71,7 +72,7 @@ TRANSITION_BEZIER="${TRANSITION_BEZIER:-.42,0,.58,1}"
 # a separate process instead of decoding inside the shell.
 #
 # --input-ipc-server is what lets `still` freeze THE FRAME THAT IS ON SCREEN
-# rather than a fixed one: see capture_live_frame below. mpv only listens on a
+# rather than a fixed one: see video_capture below. mpv only listens on a
 # socket if it is told to at startup, so the option has to be here, not at the
 # moment the frame is wanted.
 #
@@ -747,9 +748,145 @@ playback_for() {
     printf '%s\n' "${near:-$src}"
 }
 
+# Delete everything in $1 matching $2 that is not one of the paths given after
+# them, and print how many went. Four caches hold one file each per wallpaper --
+# a thumbnail for every one of them, and a frame, a clip and a playback copy for
+# the videos -- and a rename orphans an entry in all of them.
+#
+# ONLY inside the given directory, only that one pattern, and only files the
+# caller did not just vouch for. These directories belong to this script alone
+# -- they are not somewhere the user keeps anything -- but a delete loop
+# deserves the narrow version regardless of who owns the folder.
+sweep_cache() {
+    local dir="$1" pattern="$2" gone=0 cached keep
+    shift 2
+
+    if [[ -d "$dir" ]]; then
+        while IFS= read -r -d '' cached; do
+            for keep in "$@"; do
+                [[ "$cached" == "$keep" ]] && continue 2
+            done
+            rm -f -- "$cached" && gone=$(( gone + 1 ))
+        done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -print0)
+    fi
+
+    printf '%s\n' "$gone"
+}
+
+# The same narrowing, for a cache whose entries are DIRECTORIES rather than
+# files: one per video, holding that video's numbered preview frames.
+#
+# A SEPARATE FUNCTION AND NOT A `-type` ARGUMENT ON THE ONE ABOVE. What makes
+# sweep_cache safe to read is that every clause in it is a constant -- one
+# directory, one depth, files only -- and a caller cannot widen any of them.
+# Passing in the type is exactly the parameter that would let a future caller
+# turn a file sweep into `rm -rf` by accident.
+sweep_dirs() {
+    local dir="$1" gone=0 cached keep
+    shift
+
+    if [[ -d "$dir" ]]; then
+        while IFS= read -r -d '' cached; do
+            for keep in "$@"; do
+                [[ "$cached" == "$keep" ]] && continue 2
+            done
+            rm -rf -- "$cached" && gone=$(( gone + 1 ))
+        done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -print0)
+    fi
+
+    printf '%s\n' "$gone"
+}
+
+# ---------------------------------------------------------------
+# The video engine
+# ---------------------------------------------------------------
+# EVERYTHING THAT KNOWS WHICH PROGRAM PLAYS A VIDEO IS IN THIS SECTION, plus its
+# options at the top of the file. The rest of the script, and `gs`, only ask for
+# one of these, so another player is a change here and nowhere else:
+#
+#   video_available     can it be used at all
+#   video_pids          the processes playing right now, on one line
+#   video_start FILE    put FILE on every output, without waiting for it
+#   video_swap SRC FILE play FILE instead, if SRC is still the wallpaper
+#   video_capture OUT   write the frame on screen to OUT
+#   video_stop          end it, and return once its memory is back
+#
+# VIDEO_LAYER is the namespace of its layer surface, which is how the compositor
+# is asked whether it is drawing. niri's config.kdl matches the same name to keep
+# the wallpaper in the overview's backdrop, and that one cannot be read from here.
+VIDEO_LAYER="mpvpaper"
+
+video_available() {
+    command -v mpvpaper >/dev/null
+}
+
+video_pids() {
+    pgrep -x -u "$(id -u)" mpvpaper 2>/dev/null | tr '\n' ' '
+}
+
+# No -f any more. Forking was how this held the process open when the
+# script is run from a keybind or a timer, and spawn_daemon covers that
+# now: under systemd the daemon IS the unit's main process, and a unit
+# whose main process forks away and exits is a unit systemd tears straight
+# back down, taking the wallpaper with it.
+#
+# What that gives up is catching mpvpaper failing a moment after it starts,
+# since spawn_daemon only reports whether it got off the ground. That is
+# already wait_for_new_layer's job below: no surface means nothing is torn
+# down and the wallpaper that was up stays up.
+video_start() {
+    # shellcheck disable=SC2086  # both are lists of flags, deliberately split
+    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "$MPV_OPTIONS" "$MPVPAPER_OUTPUT" "$1"
+}
+
+# THE FRAME THAT IS ACTUALLY ON SCREEN, full size, written to $1.
+#
+# mpvpaper is mpv, so the picture it is showing can simply be asked for over
+# mpv's JSON IPC socket. `screenshot-to-file <path> video` writes the decoded
+# frame with no OSD and at the video's own resolution -- 3840x2194 for the
+# wallpapers here, against the 1280 of the thumbnail cache.
+#
+# python3 and not socat: socat is one more package to install on every machine
+# that shares these dotfiles, and python is already there. Every failure --
+# no socket because mpvpaper was started without the option, no python, mpv not
+# answering -- is a plain non-zero return, and the caller falls back.
+video_capture() {
+    local out="$1"
+    [[ -S "$IPC_SOCKET" ]] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    rm -f "$out"
+
+    python3 - "$IPC_SOCKET" "$out" <<'PY' >/dev/null 2>&1 || return 1
+import json, socket, sys
+
+sock_path, out = sys.argv[1], sys.argv[2]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
+s.connect(sock_path)
+s.sendall((json.dumps({"command": ["screenshot-to-file", out, "video"]}) + "\n").encode())
+
+# mpv interleaves unsolicited events with replies, so read until the message
+# carrying an "error" field turns up -- that one is the answer to the command.
+buf = b""
+while True:
+    chunk = s.recv(4096)
+    if not chunk:
+        sys.exit(1)
+    buf += chunk
+    while b"\n" in buf:
+        line, buf = buf.split(b"\n", 1)
+        if not line.strip():
+            continue
+        if "error" in (msg := json.loads(line)):
+            sys.exit(0 if msg["error"] == "success" else 1)
+PY
+
+    [[ -s "$out" ]]
+}
+
 # Replace what mpvpaper is playing with $2, but only while what it is playing is
 # still the wallpaper $1. python3 and not socat, and the read loop, for the
-# reasons capture_live_frame gives above.
+# reasons video_capture gives above.
 #
 # STILL THE SAME WALLPAPER IS NOT THE SAME AS STILL THE SAME FILE. playback_for
 # may well have started a copy cut for some other desk -- that is the whole
@@ -763,7 +900,7 @@ playback_for() {
 # a monitor had changed, a usable older copy went up, the right one finished
 # encoding, and it stayed in the cache until the next time the wallpaper was
 # applied.
-mpv_swap() {
+video_swap() {
     local expected="$1" replacement="$2" flat prefix
     [[ -S "$IPC_SOCKET" ]] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
@@ -819,99 +956,66 @@ ask(["loadfile", replacement, "replace"])
 PY
 }
 
-# Delete everything in $1 matching $2 that is not one of the paths given after
-# them, and print how many went. Four caches hold one file each per wallpaper --
-# a thumbnail for every one of them, and a frame, a clip and a playback copy for
-# the videos -- and a rename orphans an entry in all of them.
+# ---- Stopping the video, by pid and for good ----
+# BY PID, AND ONLY THE ONES THAT WERE ALREADY THERE. This was `pkill -x
+# mpvpaper`, which signals whatever answers to the name AT THE INSTANT IT RUNS
+# -- including a process that appeared between the check and the signal, and
+# including one somebody started by hand for a single output, which is a
+# supported use of this machine: MPVPAPER_OUTPUT is a variable at the top of
+# this file precisely so a second monitor can be given its own video. Taking a
+# snapshot of the pids first and signalling those is what apply_video below
+# already does, for the same reason. A list of pids cannot grow behind your
+# back, and it is the only way to signal a process you can name.
 #
-# ONLY inside the given directory, only that one pattern, and only files the
-# caller did not just vouch for. These directories belong to this script alone
-# -- they are not somewhere the user keeps anything -- but a delete loop
-# deserves the narrow version regardless of who owns the folder.
-sweep_cache() {
-    local dir="$1" pattern="$2" gone=0 cached keep
-    shift 2
+# AND THEN MAKE SURE THEY ARE GONE. The old loop waited one second and returned
+# whether or not anything was left, so a video that did not answer SIGTERM in
+# time still held its layer surface -- and the ~2 GB of decoder memory measured
+# under `still` below -- while the caller went on to put another wallpaper on
+# top of it. That is the state this function is called to prevent, and it was
+# reported as reached.
+#
+# SIGTERM FIRST, because mpvpaper closes its wl_surface from its own handler and
+# a surface torn down under the compositor is the noisier failure. SIGKILL after
+# two seconds, because by then nothing about it is going to be tidy anyway.
+video_stop() {
+    local pids left pid waited=0 _
 
-    if [[ -d "$dir" ]]; then
-        while IFS= read -r -d '' cached; do
-            for keep in "$@"; do
-                [[ "$cached" == "$keep" ]] && continue 2
-            done
-            rm -f -- "$cached" && gone=$(( gone + 1 ))
-        done < <(find "$dir" -maxdepth 1 -type f -name "$pattern" -print0)
-    fi
+    pids="$(video_pids)"
+    [[ -n "${pids// /}" ]] || return 0
 
-    printf '%s\n' "$gone"
+    # shellcheck disable=SC2086  # a pid list, deliberately split
+    kill $pids 2>/dev/null
+
+    # Three seconds in 50 ms steps: SIGKILL goes out on the fortieth.
+    for _ in {1..60}; do
+        left=""
+        for pid in $pids; do
+            kill -0 "$pid" 2>/dev/null && left+="$pid "
+        done
+        [[ -n "${left// /}" ]] || return 0
+        pids="$left"
+
+        (( ++waited == 40 )) && {
+            # shellcheck disable=SC2086  # a pid list, deliberately split
+            kill -9 $pids 2>/dev/null
+        }
+        sleep 0.05
+    done
+
+    warn "mpvpaper ${pids% } would not stop"
+    return 1
 }
 
-# The same narrowing, for a cache whose entries are DIRECTORIES rather than
-# files: one per video, holding that video's numbered preview frames.
-#
-# A SEPARATE FUNCTION AND NOT A `-type` ARGUMENT ON THE ONE ABOVE. What makes
-# sweep_cache safe to read is that every clause in it is a constant -- one
-# directory, one depth, files only -- and a caller cannot widen any of them.
-# Passing in the type is exactly the parameter that would let a future caller
-# turn a file sweep into `rm -rf` by accident.
-sweep_dirs() {
-    local dir="$1" gone=0 cached keep
-    shift
-
-    if [[ -d "$dir" ]]; then
-        while IFS= read -r -d '' cached; do
-            for keep in "$@"; do
-                [[ "$cached" == "$keep" ]] && continue 2
-            done
-            rm -rf -- "$cached" && gone=$(( gone + 1 ))
-        done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -print0)
-    fi
-
-    printf '%s\n' "$gone"
-}
-
-# THE FRAME THAT IS ACTUALLY ON SCREEN, full size, written to $1.
-#
-# mpvpaper is mpv, so the picture it is showing can simply be asked for over
-# mpv's JSON IPC socket. `screenshot-to-file <path> video` writes the decoded
-# frame with no OSD and at the video's own resolution -- 3840x2194 for the
-# wallpapers here, against the 1280 of the thumbnail cache.
-#
-# python3 and not socat: socat is one more package to install on every machine
-# that shares these dotfiles, and python is already there. Every failure --
-# no socket because mpvpaper was started without the option, no python, mpv not
-# answering -- is a plain non-zero return, and the caller falls back.
-capture_live_frame() {
-    local out="$1"
-    [[ -S "$IPC_SOCKET" ]] || return 1
-    command -v python3 >/dev/null 2>&1 || return 1
-    rm -f "$out"
-
-    python3 - "$IPC_SOCKET" "$out" <<'PY' >/dev/null 2>&1 || return 1
-import json, socket, sys
-
-sock_path, out = sys.argv[1], sys.argv[2]
-s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.settimeout(5)
-s.connect(sock_path)
-s.sendall((json.dumps({"command": ["screenshot-to-file", out, "video"]}) + "\n").encode())
-
-# mpv interleaves unsolicited events with replies, so read until the message
-# carrying an "error" field turns up -- that one is the answer to the command.
-buf = b""
-while True:
-    chunk = s.recv(4096)
-    if not chunk:
-        sys.exit(1)
-    buf += chunk
-    while b"\n" in buf:
-        line, buf = buf.split(b"\n", 1)
-        if not line.strip():
-            continue
-        if "error" in (msg := json.loads(line)):
-            sys.exit(0 if msg["error"] == "success" else 1)
-PY
-
-    [[ -s "$out" ]]
-}
+# ---------------------------------------------------------------
+# playing -- is there a video on the desktop right now
+# ---------------------------------------------------------------
+# Says it with the exit status and prints nothing. It is for `gs`, which has no
+# reason to know the name of the program that plays them.
+if [[ "$MODE" == "playing" ]]; then
+    pids="$(video_pids)"
+    [[ -n "${pids// /}" ]]
+    exit
+fi
 
 # ---------------------------------------------------------------
 # The folder itself, handled before anything looks inside it: asking where the
@@ -994,7 +1098,7 @@ if [[ "$MODE" == "cache-playback" ]]; then
             || die "could not cut $(basename "$SRC") to ${PB_W}x${PB_H}"
     fi
 
-    mpv_swap "$SRC" "$PB_OUT"
+    video_swap "$SRC" "$PB_OUT"
     exit 0
 fi
 
@@ -1163,7 +1267,7 @@ case "$MODE" in
         [[ -f "$CURRENT" ]] || die "no current wallpaper to freeze"
         TARGET="$CURRENT"
         ;;
-    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|dir|thumbs)" ;;
+    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|playing|dir|thumbs)" ;;
 esac
 
 # ---------------------------------------------------------------
@@ -1344,56 +1448,6 @@ spawn_daemon() {
     "$@" >/dev/null 2>&1 &
 }
 
-# ---- Stopping the video, by pid and for good ----
-# BY PID, AND ONLY THE ONES THAT WERE ALREADY THERE. This was `pkill -x
-# mpvpaper`, which signals whatever answers to the name AT THE INSTANT IT RUNS
-# -- including a process that appeared between the check and the signal, and
-# including one somebody started by hand for a single output, which is a
-# supported use of this machine: MPVPAPER_OUTPUT is a variable at the top of
-# this file precisely so a second monitor can be given its own video. Taking a
-# snapshot of the pids first and signalling those is what apply_video below
-# already does, for the same reason. A list of pids cannot grow behind your
-# back, and it is the only way to signal a process you can name.
-#
-# AND THEN MAKE SURE THEY ARE GONE. The old loop waited one second and returned
-# whether or not anything was left, so a video that did not answer SIGTERM in
-# time still held its layer surface -- and the ~2 GB of decoder memory measured
-# under `still` below -- while the caller went on to put another wallpaper on
-# top of it. That is the state this function is called to prevent, and it was
-# reported as reached.
-#
-# SIGTERM FIRST, because mpvpaper closes its wl_surface from its own handler and
-# a surface torn down under the compositor is the noisier failure. SIGKILL after
-# two seconds, because by then nothing about it is going to be tidy anyway.
-stop_video() {
-    local pids left pid waited=0 _
-
-    pids="$(pgrep -x -u "$(id -u)" mpvpaper 2>/dev/null | tr '\n' ' ')"
-    [[ -n "${pids// /}" ]] || return 0
-
-    # shellcheck disable=SC2086  # a pid list, deliberately split
-    kill $pids 2>/dev/null
-
-    # Three seconds in 50 ms steps: SIGKILL goes out on the fortieth.
-    for _ in {1..60}; do
-        left=""
-        for pid in $pids; do
-            kill -0 "$pid" 2>/dev/null && left+="$pid "
-        done
-        [[ -n "${left// /}" ]] || return 0
-        pids="$left"
-
-        (( ++waited == 40 )) && {
-            # shellcheck disable=SC2086  # a pid list, deliberately split
-            kill -9 $pids 2>/dev/null
-        }
-        sleep 0.05
-    done
-
-    warn "mpvpaper ${pids% } would not stop"
-    return 1
-}
-
 # Is every output showing $1 right now? awww answers one line per output,
 # ending in the path it has up. Anything other than "all of them" is a
 # half-applied wallpaper, which is the state this file exists to avoid.
@@ -1484,11 +1538,11 @@ apply_image() {
 
     # Only once the still is up. awww img has returned by here, so the image
     # is on the layer and the video can go without leaving a hole.
-    stop_video
+    video_stop
 }
 
 apply_video() {
-    command -v mpvpaper >/dev/null || die "mpvpaper is not installed (yay -S mpvpaper)"
+    video_available || die "mpvpaper is not installed (yay -S mpvpaper)"
 
     # WHAT PLAYS IS NOT ALWAYS WHAT WAS CHOSEN. $1 is the wallpaper -- the path
     # the state file records, the palette is drawn from and all four caches key
@@ -1515,27 +1569,15 @@ apply_video() {
     # process never ran -- which is why every switch left another mpvpaper
     # behind, four deep, all still playing the first video.
     local old_pids old_layers
-    old_pids="$(pgrep -x -u "$(id -u)" mpvpaper 2>/dev/null | tr '\n' ' ')"
-    old_layers="$(layer_state mpvpaper)"
+    old_pids="$(video_pids)"
+    old_layers="$(layer_state "$VIDEO_LAYER")"
 
-    # No -f any more. Forking was how this held the process open when the
-    # script is run from a keybind or a timer, and spawn_daemon covers that
-    # now: under systemd the daemon IS the unit's main process, and a unit
-    # whose main process forks away and exits is a unit systemd tears straight
-    # back down, taking the wallpaper with it.
-    #
-    # What that gives up is catching mpvpaper failing a moment after it starts,
-    # since spawn_daemon only reports whether it got off the ground. That is
-    # already wait_for_new_layer's job below: no surface means nothing is torn
-    # down and the wallpaper that was up stays up.
-    # shellcheck disable=SC2086  # both are lists of flags, deliberately split
-    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "$MPV_OPTIONS" "$MPVPAPER_OUTPUT" "$file" \
-        || die "mpvpaper could not play the video"
+    video_start "$file" || die "mpvpaper could not play the video"
 
     # Nothing is torn down until the new video is genuinely on the layer. If it
     # never gets there, both the old backends are left exactly as they were:
     # a wallpaper that did not change is a better failure than a black screen.
-    if wait_for_new_layer mpvpaper "$old_layers"; then
+    if wait_for_new_layer "$VIDEO_LAYER" "$old_layers"; then
         awww kill >/dev/null 2>&1
         # shellcheck disable=SC2086  # a pid list, deliberately split
         [[ -n "${old_pids// /}" ]] && kill $old_pids 2>/dev/null
@@ -1592,7 +1634,7 @@ if [[ "$MODE" == "still" ]]; then
         # mpvpaper: no mpv, no frame to ask for.
         STILL="$STILL_FRAME"
         mkdir -p "$(dirname "$STILL")"
-        if ! capture_live_frame "$STILL"; then
+        if ! video_capture "$STILL"; then
             # Ground is given up one step at a time: same timestamp as the old
             # behaviour but at the video's real size, and only then the
             # thumbnail, which at least always exists.
