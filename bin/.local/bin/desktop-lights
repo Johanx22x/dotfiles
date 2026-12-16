@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# =============================================================
+#  desktop-lights — give the LEDs in the case the accent of the desktop
+#
+#      desktop-lights                    print what is saved
+#      desktop-lights on                 follow the accent from now on
+#      desktop-lights off                stop following; the LEDs stay as they are
+#      desktop-lights brightness <1-255> the most any channel is given
+#      desktop-lights apply              send the colour now, changed or not
+#      desktop-lights follow             what desktop-colours calls
+#
+#  Every device OpenRGB can see gets one colour: `primary`, the accent the
+#  shell and the window borders wear.
+#
+#  DIM BY DEFAULT. Brightness is the value of the strongest channel, so 20
+#  is as bright as a white of #141414. Case LEDs at 255 light up the room, and
+#  much below 20 there are too few steps left to tell one hue from another.
+#
+#  OFF UNTIL SOMEBODY TURNS IT ON. Having OpenRGB installed does not mean
+#  wanting a wallpaper to repaint lights that were set up by hand.
+#
+#  `follow` NEVER MAKES ANYBODY WAIT. OpenRGB looks for the hardware every time
+#  it starts, which takes over four seconds here, so the work is left to a
+#  process of its own. It also does nothing when the colour has not changed,
+#  because the wallpaper rotates all day and rarely moves the accent.
+# =============================================================
+set -euo pipefail
+
+# Beside this script and not through $PATH; desktop-lib.sh's header says why.
+SCRIPT="$(readlink -f "$0")"
+BIN_DIR="$(dirname "$SCRIPT")"
+# shellcheck source=../lib/desktop-lib.sh
+. "$BIN_DIR/../lib/desktop-lib.sh"
+
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/desktop-lights"
+PALETTE="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/colors.json"
+
+# The last colour sent. In the runtime directory because it has to be forgotten
+# on a reboot: the LEDs go back to what their firmware holds, and the first
+# palette of the session must be sent even if it is the same as yesterday's.
+SENT_FILE="${XDG_RUNTIME_DIR:-/tmp}/desktop-lights-$UID"
+
+DEFAULT_BRIGHTNESS=20
+
+usage() {
+    awk 'NR > 1 && /^# =====/ { if (seen++) exit; next }
+         seen { sub(/^# ?/, ""); print }' "$SCRIPT"
+}
+
+enabled() {
+    [[ "$(state_get "$STATE_FILE" enabled)" == 1 ]]
+}
+
+valid_brightness() {
+    [[ $1 =~ ^[1-9][0-9]{0,2}$ ]] && (( $1 <= 255 ))
+}
+
+brightness() {
+    local value
+    value="$(state_get "$STATE_FILE" brightness)"
+    if valid_brightness "$value"; then
+        printf '%s\n' "$value"
+    else
+        printf '%s\n' "$DEFAULT_BRIGHTNESS"
+    fi
+}
+
+# The accent as an LED needs it, RRGGBB.
+#
+# NOT THE HEX ON SCREEN. A monitor applies the sRGB curve to a value and an LED
+# does not: half the number is half the light. Sent untouched, a pastel such as
+# #8db0ff comes out nearly white. Undoing the curve gives back the hue, and the
+# brightest channel is then scaled to the brightness asked for.
+led_colour() {
+    local hex
+    hex="$(jq -r '.primary // empty' "$PALETTE" 2>/dev/null)" || return 1
+    [[ $hex =~ ^#[0-9a-fA-F]{6}$ ]] || return 1
+
+    LC_ALL=C awk -v r="$((16#${hex:1:2}))" -v g="$((16#${hex:3:2}))" \
+        -v b="$((16#${hex:5:2}))" -v level="$(brightness)" '
+        function linear(v) {
+            v /= 255
+            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ^ 2.4
+        }
+        BEGIN {
+            r = linear(r); g = linear(g); b = linear(b)
+            top = r > g ? r : g; top = top > b ? top : b
+            scale = top > 0 ? level / top : 0
+            printf "%02X%02X%02X\n", r * scale + 0.5, g * scale + 0.5, b * scale + 0.5
+        }'
+}
+
+already_sent() {
+    [[ -r $SENT_FILE && "$(<"$SENT_FILE")" == "$1" ]]
+}
+
+# Run under the lock, so two changes in a row do not both talk to the hardware.
+# The palette is read in here and not before: whoever waited sends the newest
+# colour, and the ones queued behind find it already sent.
+send() {
+    local force="$1" colour
+    colour="$(led_colour)" || die "no accent to read in $PALETTE"
+    if (( ! force )) && already_sent "$colour"; then
+        return 0
+    fi
+
+    # Forgotten before sending: going back to the old colour while this one is on
+    # its way has to count as a change.
+    rm -f "$SENT_FILE"
+
+    # No mode is named, so OpenRGB picks the one that takes a plain colour on
+    # each device. It uses a running OpenRGB server when there is one.
+    timeout 60 openrgb --color "$colour" >/dev/null 2>&1 \
+        || die "OpenRGB could not set the LEDs to #$colour"
+    printf '%s\n' "$colour" > "$SENT_FILE"
+}
+
+apply() {
+    command -v openrgb >/dev/null || die "openrgb is not installed"
+    ( flock 9; send "$1" ) 9>"$SENT_FILE.lock"
+}
+
+# Quiet whenever there is nothing to do: this runs on every palette change, on
+# machines with no LEDs at all.
+follow() {
+    enabled || return 0
+    command -v openrgb >/dev/null || return 0
+
+    local colour
+    colour="$(led_colour)" || return 0
+    already_sent "$colour" && return 0
+    setsid -f "$SCRIPT" apply-changed </dev/null >/dev/null 2>&1
+}
+
+(( $# <= 2 )) || die "too many arguments"
+[[ $# -lt 2 || $1 == brightness ]] || die "'$1' takes no argument"
+
+case "${1:-show}" in
+    show)
+        if enabled; then echo "enabled:    1"; else echo "enabled:    0"; fi
+        echo "brightness: $(brightness)"
+        ;;
+    on)
+        command -v openrgb >/dev/null || die "openrgb is not installed"
+        # Asked here because a colour sent to no device at all still exits 0.
+        # On its own run: given --color as well, OpenRGB lists and sets nothing.
+        [[ -n "$(timeout 60 openrgb --list-devices 2>/dev/null)" ]] \
+            || die "OpenRGB sees no device (is the i2c-dev module loaded?)"
+        state_set "$STATE_FILE" enabled 1
+        apply 1
+        ;;
+    off) state_set "$STATE_FILE" enabled 0 ;;
+    brightness)
+        valid_brightness "${2:-}" || die "brightness goes from 1 to 255"
+        state_set "$STATE_FILE" brightness "$2"
+        if enabled; then apply 0; fi
+        ;;
+    apply)          apply 1 ;;
+    apply-changed)  apply 0 ;;
+    follow)         follow ;;
+    -h|--help|help) usage ;;
+    *) die "unknown command '$1' (try: desktop-lights --help)" ;;
+esac

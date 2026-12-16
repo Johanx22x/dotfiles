@@ -180,3 +180,10 @@ fi
 # the pack not installed, the theme unchanged, the setting turned off -- so
 # nothing here has to ask whether it is worth calling.
 command -v cursor-match >/dev/null && cursor-match || true
+
+# ---------------------------------------------------------------
+# And the LEDs in the case
+# ---------------------------------------------------------------
+# Off unless it was turned on, and it returns at once: the slow part runs on
+# its own. `|| true` for the same reason as the cursor above.
+"$BIN_DIR/desktop-lights" follow || true
