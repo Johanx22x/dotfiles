@@ -175,7 +175,7 @@ PLAYBACK_MIN_GAIN="${WALLPAPER_PLAYBACK_MIN_GAIN:-0.10}"
 # calls, which is exactly the kind of thing that gets updated in one place.
 #
 # KEEP IN STEP with wallpaperStillExtensions / wallpaperVideoExtensions in
-# ~/.config/quickshell/Config.qml, which is the same list on the other side.
+# ~/.config/quickshell/config/WallpaperStore.qml, the same list on the other side.
 # The shell reads the folder itself through Qt and has no way to ask a script
 # what it accepts, so the duplication is down to two copies and not four --
 # the carousel and the settings page both read Config's.
