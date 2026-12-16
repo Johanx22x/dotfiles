@@ -179,6 +179,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/bind-parity.py
 
+      - name: A screenshot never costs the clipboard
+        if: ${{ !cancelled() }}
+        run: tests/screenshot.sh
+
       - name: Both compositors accept their configuration
         if: ${{ !cancelled() }}
         run: tests/config-syntax.sh
