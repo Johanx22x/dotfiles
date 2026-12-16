@@ -12,7 +12,7 @@
 # every other directory in this repo into $HOME.
 #
 # WHAT LEFT THIS LIST, AND THE LINE THAT SENT IT AWAY. btop, openrgb and
-# i2c-tools were here and nothing in this repository calls any of the three.
+# i2c-tools were here and the desktop needs none of the three.
 # Two of them even have a tracked config -- shell/.config/btop/btop.conf and
 # openrgb/.config/OpenRGB/OpenRGB.json -- and that is the distinction worth
 # writing down, because it is the one that got them filed wrong: a file in

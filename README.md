@@ -464,6 +464,12 @@ all-or-nothing too: matugen writes *none* of the fourteen if one role fails to
 resolve, so a broken scheme is a failed render and a notification rather than a
 desktop with one application quietly out of step.
 
+**The LEDs in the case can follow the accent too**, through OpenRGB. It is off
+until `desktop-lights on`, and dim on purpose: `desktop-lights brightness` takes
+the strongest channel, 1 to 255, and starts at 20. `desktop-lights off` leaves
+the LEDs as they are. It needs the `openrgb` package, which is in the optional
+hardware group.
+
 **Zen needs one thing done by hand.** Its theming reads out of a profile with a
 fixed name, `~/.zen/rice`: a stable path is the only thing stow and matugen can
 write into, and the profiles Zen makes for itself are random `xxxxxxxx.Default`
