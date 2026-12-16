@@ -127,13 +127,13 @@
 // keeps the bar's colour, and the photograph keeps its edges.
 
 import Quickshell
-import Quickshell.Io
 import Quickshell.Widgets
 import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick
 import qs
 import qs.modules.island
+import qs.modules.wallpaper
 // Relative, because this theme is loaded by path and does not name itself.
 // See the note beside the same pair of imports in bar/Bar.qml.
 import "../bar"
@@ -630,8 +630,8 @@ Item {
 
     // ---------------- The wallpaper, for when nothing is playing ----------
     //
-    // The same file `wallpaper-switch` writes and the carousel reads, so the
-    // panel and the desktop can never disagree about which picture is up.
+    // From the same place the carousel reads it, so the panel and the desktop can
+    // never disagree about which picture is up.
     //
     // THE THUMBNAIL AND NOT THE WALLPAPER. The collection is 4K and about
     // half of it is PNG, which has no scaled decoding -- asking an Image for
@@ -641,17 +641,8 @@ Item {
     // The full file is the fallback for a collection the script has not been
     // over yet; for a video that fallback cannot load and the ground falls
     // back to the panel's own colour.
-    FileView {
-        id: wallpaperFile
 
-        path: Config.wallpaperCurrentPath
-        watchChanges: true
-        printErrors: false
-
-        onFileChanged: reload()
-    }
-
-    readonly property string wallpaperPath: (wallpaperFile.text() || "").trim()
+    readonly property string wallpaperPath: WallpaperLibrary.currentPath
 
     property bool wallpaperThumbFailed: false
     onWallpaperPathChanged: root.wallpaperThumbFailed = false

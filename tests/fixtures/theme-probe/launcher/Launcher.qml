@@ -60,21 +60,6 @@ PanelWindow {
         }
     }
 
-    // THE PICKER HANDSHAKE IS THE HOST'S AND HAS TO BE ANSWERED. LauncherState
-    // hands the surface a picker name in `pendingPicker` and expects whoever
-    // drew it to TAKE it -- genesis reads it into a local and blanks it in the
-    // same turn. A theme that never clears it leaves the next plain open
-    // showing the last picker instead. This theme has no pickers, so it clears
-    // the request rather than pretending to honour it.
-    Connections {
-        target: LauncherState
-
-        function onIsOpenChanged(): void {
-            if (LauncherState.isOpen)
-                LauncherState.pendingPicker = "";
-        }
-    }
-
     // THE LINE tests/shell-load.sh WATCHES FOR, and the only reason this
     // fixture prints anything at all. A theme swap rebuilds the surfaces
     // inside a running engine: nothing is written, nothing exits, and

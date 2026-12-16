@@ -18,8 +18,7 @@
 // is verifiable from the Windhawk styler mod that matches its source URL, so
 // there is nothing to look up and the only way to get it right is to look.
 //
-// WHAT DID NOT MOVE: the ranking, `launch`, `activate`, `back`, and the reset
-// on opening. Those are behaviour and they were right.
+// What it shows, what is selected and what Enter does is LauncherState's.
 
 import Quickshell
 import Quickshell.Wayland
@@ -51,71 +50,18 @@ PanelWindow {
     readonly property int taskbarGap: 12
     readonly property int padding: 16
 
-    property string query: ""
-    property int selected: 0
-
-    readonly property bool commandMode: root.query.startsWith(">")
-    property string picker: ""
-
     readonly property bool barVisible: Screens.hasBar(root.screen)
         && !Compositor.hasFullscreenOn(root.screen?.name ?? "")
 
-    readonly property var commandResults: root.commandMode ? Commands.search(root.query.slice(1)) : []
-
-    readonly property int count: {
-        if (root.picker !== "")
-            return 0;
-        return root.commandMode ? root.commandResults.length : root.results.length;
-    }
-
-    // The application list, filtered and ranked. The score survives the sort so
-    // the section headers can be built from it rather than invented.
-    readonly property var ranked: {
-        const all = DesktopEntries.applications.values.filter(e => !e.noDisplay);
-        const q = root.query.trim().toLowerCase();
-        const named = all.filter(e => e.name);
-
-        if (q === "")
-            return named.slice()
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map(e => ({ entry: e, score: 0 }));
-
-        const scored = [];
-        for (const entry of named) {
-            const name = (entry.name ?? "").toLowerCase();
-            const generic = (entry.genericName ?? "").toLowerCase();
-            const keywords = (entry.keywords ?? []).join(" ").toLowerCase();
-
-            let score = -1;
-            if (name.startsWith(q))
-                score = 0;
-            else if (name.includes(q))
-                score = 1;
-            else if (generic.includes(q) || keywords.includes(q))
-                score = 2;
-
-            if (score >= 0)
-                scored.push({ entry: entry, score: score });
-        }
-
-        scored.sort((a, b) => a.score - b.score || a.entry.name.localeCompare(b.entry.name));
-        return scored;
-    }
-
-    readonly property var results: root.ranked.map(r => r.entry)
-
-    // What the preview column is previewing.
-    readonly property var current: root.commandMode
-        ? (root.commandResults[root.selected] ?? null)
-        : (root.results[root.selected] ?? null)
+    readonly property bool commands: LauncherState.mode === "commands"
 
     // Windows heads the top hit "Best match" on its own and groups the rest by
     // kind with a count beside each. Our kinds are the ranking's own tiers,
     // which already existed and were being thrown away after the sort.
     function sectionAt(i: int): string {
-        if (root.commandMode)
+        if (root.commands)
             return i === 0 ? "Commands" : "";
-        if (root.query.trim() === "")
+        if (LauncherState.query.trim() === "")
             return i === 0 ? "All apps" : "";
         if (i === 0)
             return "Best match";
@@ -125,85 +71,24 @@ PanelWindow {
     }
 
     function sectionCount(i: int): int {
-        if (i !== 1 || root.commandMode || root.query.trim() === "")
+        if (i !== 1 || root.commands || LauncherState.query.trim() === "")
             return 0;
-        return Math.max(0, root.count - 1);
+        return Math.max(0, LauncherState.count - 1);
     }
 
-    function runAction(action): void {
-        if (!action)
-            return;
-
-        LauncherState.close();
-        Quickshell.execDetached(action.command);
+    // A chip is a way out of the clipboard as well.
+    function filter(text: string): void {
+        LauncherState.picker = "";
+        LauncherState.query = text;
+        input.forceActiveFocus();
     }
 
-    // One dimension: the results are a list, so left and right have nothing to
-    // walk.
-    function move(dy: int): void {
-        if (root.picker !== "") {
-            // The picker says which axis it walks on. Through the Loader's
-            // `item`, not through an id: an id declared inside a Component
-            // belongs to that Component's scope and is not visible from here.
-            pickerLoader.item?.move(dy);
-            return;
-        }
-
-        if (root.count === 0)
-            return;
-
-        const next = root.selected + dy;
-        if (next >= 0 && next < root.count)
-            root.selected = next;
-    }
-
-    function activate(): void {
-        if (root.picker !== "") {
-            pickerLoader.item?.activate();
-            return;
-        }
-
-        if (root.commandMode) {
-            const command = root.commandResults[root.selected];
-            if (!command)
-                return;
-
-            if (command.picker !== "") {
-                // Opening a picker keeps the launcher up: the command was a
-                // question and the answer is the next screen. The field is
-                // cleared and RE-POINTED at the picker -- one field searches
-                // whatever is on screen, and leaving ">clipboard" in it would
-                // show a command that already ran.
-                root.picker = command.picker;
-                root.selected = 0;
-                input.text = "";
-                return;
-            }
-
-            LauncherState.close();
-            Commands.run(command.id);
-            return;
-        }
-
-        LauncherState.launch(root.results[root.selected]);
-    }
-
+    // The power flyout is on top, so it is the first thing Escape puts away.
     function back(): void {
-        // The power flyout is the topmost thing Escape can mean. Windows
-        // closes the flyout and leaves Start open, and so does this.
-        if (root.powerOpen) {
+        if (root.powerOpen)
             root.powerOpen = false;
-            return;
-        }
-
-        if (root.picker !== "") {
-            root.picker = "";
-            root.selected = 0;
-            input.text = "";
-            return;
-        }
-
-        LauncherState.close();
+        else
+            LauncherState.back();
     }
 
     screen: modelData
@@ -240,15 +125,8 @@ PanelWindow {
 
     onVisibleChanged: {
         root.powerOpen = false;
-        if (visible) {
-            // input.text and NOT root.query: the field is the source of truth
-            // and it drives `query` through onTextChanged.
-            input.text = "";
-            root.selected = 0;
-            root.picker = LauncherState.pendingPicker;
-            LauncherState.pendingPicker = "";
+        if (visible)
             input.forceActiveFocus();
-        }
     }
 
     Rectangle {
@@ -313,16 +191,14 @@ PanelWindow {
                 selectedTextColor: Theme.textOnSurface
 
                 focus: true
-                onTextChanged: {
-                    root.query = text;
-                    root.selected = 0;
-                }
+                text: LauncherState.query
+                onTextEdited: LauncherState.query = text
 
                 Keys.onEscapePressed: root.back()
-                Keys.onReturnPressed: root.activate()
-                Keys.onEnterPressed: root.activate()
-                Keys.onUpPressed: root.move(-1)
-                Keys.onDownPressed: root.move(1)
+                Keys.onReturnPressed: LauncherState.activate()
+                Keys.onEnterPressed: LauncherState.activate()
+                Keys.onUpPressed: LauncherState.step(-1)
+                Keys.onDownPressed: LauncherState.step(1)
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -393,14 +269,14 @@ PanelWindow {
 
             FilterChip {
                 label: "All"
-                active: !root.commandMode
-                onPicked: input.text = ""
+                active: LauncherState.mode === "apps"
+                onPicked: root.filter("")
             }
 
             FilterChip {
                 label: "Commands"
-                active: root.commandMode
-                onPicked: input.text = ">"
+                active: root.commands
+                onPicked: root.filter(">")
             }
         }
 
@@ -418,16 +294,16 @@ PanelWindow {
             width: root.resultsWidth
             clip: true
             interactive: contentHeight > height
-            currentIndex: root.selected
+            currentIndex: LauncherState.selected
             highlightFollowsCurrentItem: true
             highlightMoveDuration: 0
             preferredHighlightBegin: 0
             preferredHighlightEnd: height
             highlightRangeMode: ListView.ApplyRange
 
-            visible: root.picker === "" && root.count > 0
+            visible: LauncherState.picker === "" && LauncherState.count > 0
 
-            model: root.commandMode ? root.commandResults : root.results
+            model: LauncherState.picker === "" ? LauncherState.items : []
 
             // ANCHORED, because it was not and it showed. Declared bare, the
             // bar takes the ListView's origin -- x 0, y 0 -- and draws its
@@ -453,16 +329,13 @@ PanelWindow {
 
                 rowIndex: index
                 entry: modelData
-                command: root.commandMode
+                command: root.commands
                 current: ListView.isCurrentItem
                 header: root.sectionAt(index)
                 headerCount: root.sectionCount(index)
 
-                onHovered: root.selected = rowIndex
-                onChosen: {
-                    root.selected = rowIndex;
-                    root.activate();
-                }
+                onHovered: area => LauncherState.hover(area, rowIndex)
+                onChosen: LauncherState.activateAt(rowIndex)
             }
         }
 
@@ -477,13 +350,13 @@ PanelWindow {
             anchors.topMargin: 12
             anchors.bottomMargin: root.padding
 
-            visible: root.picker === "" && root.current !== null
+            visible: LauncherState.picker === "" && LauncherState.current !== null
 
-            entry: root.current
-            command: root.commandMode
+            entry: LauncherState.current
+            command: root.commands
 
-            onLaunched: LauncherState.launch(root.current)
-            onActionChosen: action => root.runAction(action)
+            onLaunched: LauncherState.launch(LauncherState.current)
+            onActionChosen: action => LauncherState.launchAction(LauncherState.current, action)
         }
 
         // Whichever picker a command opened. A Loader and not a visibility
@@ -500,7 +373,7 @@ PanelWindow {
             anchors.margins: root.padding
             anchors.topMargin: 12
 
-            active: root.picker !== ""
+            active: LauncherState.picker !== ""
             visible: active
 
             sourceComponent: clipboardComponent
@@ -509,11 +382,7 @@ PanelWindow {
         Component {
             id: clipboardComponent
 
-            ClipboardPicker {
-                filter: root.query
-
-                onPicked: LauncherState.close()
-            }
+            ClipboardPicker {}
         }
 
         // ---------------- The footer ----------------
@@ -821,8 +690,8 @@ PanelWindow {
 
         Text {
             anchors.centerIn: parent
-            visible: root.picker === "" && root.count === 0
-            text: `No results for "${root.query}"`
+            visible: LauncherState.picker === "" && LauncherState.count === 0
+            text: `No results for "${LauncherState.query}"`
             font.family: Theme.fontFamily
             font.pointSize: Fluent.bodySize
             color: Theme.outline

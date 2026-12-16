@@ -1,7 +1,7 @@
 // Clipboard history, as a list of rows.
 //
-// What the history IS lives in modules/launcher/ClipboardHistory.qml; this file
-// draws it. Images are drawn as images, which is the thing you most often want
+// What is in it, and which entry is selected, is LauncherState's; this file draws
+// it. Images are drawn as images, which is the thing you most often want
 // back: a screenshot.
 
 import QtQuick
@@ -9,7 +9,7 @@ import qs
 import qs.components
 import qs.modules.launcher
 
-ClipboardHistory {
+Item {
     id: root
 
     readonly property int rowHeight: 56
@@ -22,8 +22,8 @@ ClipboardHistory {
 
         anchors.fill: parent
 
-        model: root.entries
-        currentIndex: root.selected
+        model: LauncherState.clipboard
+        currentIndex: LauncherState.selected
         spacing: 2
         clip: true
 
@@ -71,7 +71,7 @@ ClipboardHistory {
             // No hover fill of its own: moving the pointer selects, so the only
             // row it could mark is one under a pointer that has not moved, and
             // that is a second highlight on a row Enter would not pick.
-            color: row.index === root.selected ? Qt.alpha(Theme.primary, 0.18) : "transparent"
+            color: row.index === LauncherState.selected ? Qt.alpha(Theme.primary, 0.18) : "transparent"
 
             Behavior on color {
                 ColorAnimation { duration: Theme.animDuration }
@@ -81,7 +81,6 @@ ClipboardHistory {
                 id: decoded
 
                 entry: row.modelData
-                cacheDir: root.cacheDir
             }
 
             Image {
@@ -144,11 +143,9 @@ ClipboardHistory {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
 
-                onPositionChanged: root.hover(rowMouse, row.index)
-                onClicked: {
-                    root.selected = row.index;
-                    root.activate();
-                }
+                onEntered: LauncherState.hover(rowMouse, row.index)
+                onPositionChanged: LauncherState.hover(rowMouse, row.index)
+                onClicked: LauncherState.activateAt(row.index)
             }
         }
     }

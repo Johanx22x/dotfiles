@@ -32,7 +32,7 @@ Column {
     required property string header
     required property int headerCount
 
-    signal hovered
+    signal hovered(MouseArea area)
     signal chosen
 
     // The top hit gets the taller treatment, and only the top hit.
@@ -240,7 +240,8 @@ Column {
             anchors.fill: parent
             hoverEnabled: true
 
-            onEntered: root.hovered()
+            onEntered: root.hovered(pointer)
+            onPositionChanged: root.hovered(pointer)
             onClicked: root.chosen()
         }
     }

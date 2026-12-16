@@ -53,7 +53,7 @@ Singleton {
 
         switch (action) {
         case "launcher":   LauncherState.toggle(); break;
-        case "clipboard":  LauncherState.openPicker("clipboard"); break;
+        case "clipboard":  LauncherState.togglePicker("clipboard"); break;
         case "powermenu":  PowerMenuState.toggle(); break;
         case "cheatsheet": CheatsheetState.toggle(); break;
         case "wallpaper":  WallpaperState.toggle(); break;

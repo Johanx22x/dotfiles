@@ -5,8 +5,7 @@
 // is the same list inside the search flyout, because that is the surface this
 // shell puts pickers in.
 //
-// What the history IS -- the reading, the filter, the selection, the paste --
-// lives in modules/launcher/ClipboardHistory.qml. Every pixel is here.
+// What is in it, the selection and the paste are LauncherState's. Every pixel is here.
 
 import QtQuick
 import qs
@@ -14,7 +13,7 @@ import qs.components
 import qs.modules.launcher
 import qs.themes.windows
 
-ClipboardHistory {
+Item {
     id: root
 
     Text {
@@ -40,8 +39,8 @@ ClipboardHistory {
         anchors.bottom: parent.bottom
         anchors.topMargin: 8
 
-        model: root.entries
-        currentIndex: root.selected
+        model: LauncherState.clipboard
+        currentIndex: LauncherState.selected
         spacing: Fluent.clipboardGap
         clip: true
 
@@ -121,21 +120,19 @@ ClipboardHistory {
                 anchors.fill: parent
                 hoverEnabled: true
 
-                onPositionChanged: root.hover(cardPointer, card.index)
-                onClicked: {
-                    root.selected = card.index;
-                    root.activate();
-                }
+                onEntered: LauncherState.hover(cardPointer, card.index)
+                onPositionChanged: LauncherState.hover(cardPointer, card.index)
+                onClicked: LauncherState.activateAt(card.index)
             }
         }
     }
 
     Text {
         anchors.centerIn: parent
-        visible: root.count === 0
-        text: root.allEntries.length === 0
+        visible: LauncherState.count === 0
+        text: ClipboardHistory.entries.length === 0
             ? "Nothing has been copied yet"
-            : `No clipboard entry matches "${root.filter}"`
+            : `No clipboard entry matches "${LauncherState.query}"`
         font.family: Theme.fontFamily
         font.pointSize: Fluent.bodySize
         color: Theme.outline

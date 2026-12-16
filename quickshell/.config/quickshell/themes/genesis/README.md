@@ -14,8 +14,9 @@ against the thing it replaced.
 The host is everything above `themes/`: `Config`, `Theme`, `Screens`,
 `Compositor`, `Surfaces`, `Icons`, `ColorUtils`, the compositor backends, the
 services (`Volume`, `Microphone`, `Brightness`, `NightLight`, `Track`),
-`Terminal`, what the clipboard history holds (`ClipboardHistory`), every
-`*State` singleton, every `IpcHandler`, and all the *content* -- which rows a
+`Terminal`, what the launcher has found and which row is selected (`LauncherState`),
+what the clipboard history holds (`ClipboardHistory`), which wallpapers there are
+(`WallpaperLibrary`), every other `*State` singleton, every `IpcHandler`, and all the *content* -- which rows a
 settings page has, which widgets a bar carries, what the launcher offers when
 you type `>`. It answers "what is there", "what is it doing" and "what happened".
 

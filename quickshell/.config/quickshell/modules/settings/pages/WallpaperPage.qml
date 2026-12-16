@@ -23,10 +23,8 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
-import Qt.labs.folderlistmodel
 import qs
-// WallpaperState, which the Browse button opens. A singleton is not in scope
-// just because it is one -- its directory has to be imported.
+// WallpaperState, which the Browse button opens, and WallpaperLibrary.
 import qs.modules.wallpaper
 import qs.modules.settings.model
 
@@ -44,39 +42,19 @@ Page {
 
     // ---------------- What is applied right now ----------------
     //
-    // IT IS A READING, NOT A CONTROL. The row below follows this property,
-    // this property follows the state file, and the state file is written by
-    // wallpaper-switch after the backend has accepted the image. So the name
-    // changes about a second and a half after the click -- the length of the
-    // crossfade -- and does not change at all if the script failed. Moving it
-    // on click instead would be quicker and would be a lie in exactly the case
-    // where the truth matters.
+    // IT IS A READING, NOT A CONTROL. WallpaperLibrary follows the state file, and the
+    // script writes that after the new wallpaper has been accepted. So the name
+    // changes about a second and a half after the click, and does not change at all if
+    // the script failed.
     //
-    // THE PATH AND NOT THE NAME, with the trimming left to the row that shows
-    // it: the path is what the state file holds and what a comparison against
-    // the collection needs.
-    readonly property string currentPath: stateFile.text().trim()
+    // If that was the timer firing, the next one moved with it. Harmless when it was
+    // the carousel, and telling the two apart is not worth more than the 4 ms.
+    Connections {
+        target: WallpaperLibrary
 
-    // watchChanges only emits fileChanged(); reloading is the handler's job.
-    // Without the reload this reads the file once at startup and then shows
-    // whatever was applied when the shell launched -- the same trap Theme.qml
-    // fell into with colors.json.
-    FileView {
-        id: stateFile
-
-        path: Config.wallpaperCurrentPath
-        watchChanges: true
-        onFileChanged: {
-            reload();
-            // The wallpaper just changed. If that was the timer firing, the
-            // next elapse moved with it. Harmless when the change came from
-            // the carousel -- the schedule did not move -- and telling the two
-            // cases apart is not worth more than the 4 ms this costs.
+        function onCurrentPathChanged(): void {
             root.probeRotation();
         }
-        // A machine that has never changed its wallpaper has no state file.
-        // That is a first run, not an error to print on every launch.
-        printErrors: false
     }
 
     // ---------------- Rotation ----------------
@@ -283,41 +261,12 @@ Page {
 
     // ---------------- The folder ----------------
     //
-    // WHERE THE COLLECTION LIVES IS NOT THIS FILE'S TO DECIDE. It used to be:
-    // ~/Pictures/wallpapers was written out literally here, and moving the
-    // collection meant editing the shell as well as the script -- until both
-    // were edited, this page named one folder while the keybind cycled another
-    // and said nothing about it. wallpaper-switch keeps the answer in a state
-    // file now, and Config is what reads it.
-    //
-    // THE FOLDER COMES FROM Config, not from a FileView of this page's own. It
-    // had one, watching the same ~/.local/state/wallpaper-dir the carousel
-    // would then need to watch as well -- two readers of one file, and the
-    // second reader is the one that ends up on the old folder. One property in
-    // Config is what makes every view of the collection the same view.
+    // Where the collection is and what is in it comes from WallpaperLibrary, which the
+    // carousel reads as well, so the two cannot disagree.
     //
     // NOT $WALLPAPER_DIR, and that is a decision rather than an omission. The
-    // script's variable is a per-invocation override -- the point of
-    // `WALLPAPER_DIR=/tmp/x wallpaper-switch next` is that it changes ONE run
-    // -- so it never described the collection in the first place. And a
-    // process inherits its environment at launch: this shell started before
-    // any such variable existed and would carry whatever it had then until the
-    // next restart, so this page could name a folder that no keybind, no timer
-    // and no terminal agrees with, with nothing on screen to explain the
-    // disagreement.
-    readonly property string folderPath: Config.wallpaperDir
-
-    // For reading, never for passing to anything: ~ is a shell expansion and
-    // means a directory literally called "~" to FolderListModel and to find,
-    // which is the trap wallpaper-switch expands it away for.
-    readonly property string folderLabel: {
-        const home = Quickshell.env("HOME");
-        if (root.folderPath === home)
-            return "~";
-        return root.folderPath.startsWith(`${home}/`)
-            ? `~${root.folderPath.slice(home.length)}`
-            : root.folderPath;
-    }
+    // script's variable changes one run, and this shell would carry whatever value it
+    // had when the session started.
 
     // A Process where everything else on this page uses execDetached, and the
     // exit code is not the reason. "Change" has to go quiet while
@@ -334,29 +283,6 @@ Page {
         id: picker
 
         command: ["wallpaper-switch", "dir", "pick"]
-    }
-
-    // ONLY THE COUNT IS READ FROM THIS, at the bottom of the page
-    // -- the pictures themselves are the carousel's business now. It is
-    // still a FolderListModel and not a `find | wc -l` for the same reason it
-    // always was: Quickshell has no directory API, and Qt already has one.
-    //
-    // The extensions and the sort come off Config, which is where the carousel
-    // reads them too: one answer to what counts as a wallpaper, so the count
-    // here cannot disagree with the number of cards over there.
-    FolderListModel {
-        id: folder
-
-        folder: `file://${root.folderPath}`
-        nameFilters: Config.wallpaperNameFilters
-        showDirs: false
-        sortField: FolderListModel.Name
-
-        // Where a video added to the folder mid-session gets its frame
-        // extracted -- see the note on refreshWallpaperThumbs. The count is
-        // the moment we learn the file is there, and the carousel needs the
-        // frame before it can draw a card for it.
-        onCountChanged: Config.refreshWallpaperThumbs()
     }
 
     // ---------------- Mode ----------------
@@ -465,12 +391,7 @@ Page {
             // surface in this shell names a wallpaper. The path itself would
             // be a line of ~/Pictures/wallpapers repeated from the line
             // below.
-            description: {
-                if (root.currentPath === "")
-                    return "None applied yet";
-
-                return root.currentPath.split("/").pop().replace(/\.[^.]+$/, "");
-            }
+            description: WallpaperLibrary.currentName || "None applied yet"
 
             // "Browse" and not "Change": the button opens something to look
             // at, and what you do next in there is up to you -- Escape leaves
@@ -498,7 +419,8 @@ Page {
             // "0 images" is a complete answer to the empty case, so there is no
             // second line for it. Nothing else on this desktop prints this
             // path, so the line has to name the folder it looked in.
-            text: `${root.folderLabel} · ${folder.count} ${folder.count === 1 ? "image" : "images"}`
+            text: `${WallpaperLibrary.folderLabel} · ${WallpaperLibrary.count} `
+                + (WallpaperLibrary.count === 1 ? "image" : "images")
 
             // The word changes while zenity is up, because `picker` is a
             // Process precisely so this knows the dialog is still open -- see
