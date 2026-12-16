@@ -1,6 +1,6 @@
 # matugen - renders every generated colour file on the desktop
 #
-# Triggered by ~/.local/bin/wallpaper-switch. Only the ACCENTS are derived from
+# Run by ~/.local/bin/desktop-colours. Only the ACCENTS are derived from
 # the image. The BASE -- surfaces, text, outlines, the sixteen ANSI slots, the
 # alert colours -- comes from the scheme file `desktop-scheme` hands the same
 # render through `--import-json`, so what guarantees contrast is a palette
@@ -128,7 +128,7 @@ post_hook = 'pkill -SIGUSR1 -x kitty || true'
 
 # ---- Hyprland ----
 # A Lua table that hyprland.lua reads at startup. The live change is done by
-# wallpaper-switch through hyprctl, without reloading the whole config.
+# desktop-colours through hyprctl, without reloading the whole config.
 [templates.hyprland]
 input_path = '~/.config/matugen/templates/hypr-colors.lua'
 output_path = '~/.config/hypr/colors.lua'
@@ -148,7 +148,7 @@ output_path = '~/.config/hypr/colors.lua'
 #
 # No post_hook, and here that is a feature rather than a limitation: niri
 # watches its included files and reloads on its own, so writing the file is
-# applying it. Hyprland needs wallpaper-switch to push the change with hyprctl.
+# applying it. Hyprland needs desktop-colours to push the change with hyprctl.
 [templates.niri]
 input_path = '~/.config/matugen/templates/niri-colors.kdl'
 output_path = '~/.config/niri/colors.kdl'

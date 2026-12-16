@@ -287,7 +287,7 @@ export WLR_LIBINPUT_NO_DEVICES=1
 # that loads it has Config.qml spawn `desktop-scheme pin gruvbox-dark` -- by
 # name, through $PATH, which on the desktop this check is for resolves to
 # ~/.local/bin and from there to the real script. That script ends in
-# `wallpaper-switch reapply`: a full matugen render over fourteen files and the
+# `desktop-colours`: a full matugen render over fourteen files and the
 # applications signalled afterwards. The sandbox already redirects everything it
 # READS -- HOME and the whole XDG set are in mktemp -- so it would most likely
 # die on a missing config rather than repaint anything, and "most likely" is not

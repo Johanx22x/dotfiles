@@ -56,15 +56,20 @@
 #   because the store does not exist until somebody does. The shell is not
 #   needed to ask that question and would only make it slower to answer.
 #
+#   AND THAT A SCHEME CHANGE LEAVES THE WALLPAPER ALONE. It used to go through
+#   `wallpaper-switch reapply`, which redrew the wallpaper to recolour the
+#   desktop. The wallpaper-switch in the sandbox records being called and
+#   renders nothing.
+#
 # SAFE TO RUN ON THE MACHINE IT IS FOR, which is not a courtesy: `desktop-scheme
-# set` ends in `wallpaper-switch reapply`, a real matugen render over fourteen
-# files plus the applications that get signalled afterwards, and this file now
-# starts a real Quickshell as well. Nothing here reaches any of that. The
-# repository's bin/ and schemes/ are COPIED into a sandbox and $PATH is pointed
+# set` ends in `desktop-colours`, a real matugen render over fourteen files,
+# plus the applications that get signalled afterwards, and this file now starts a
+# real Quickshell as well. Nothing here reaches any of that. The repository's
+# bin/ and schemes/ are COPIED into a sandbox and $PATH is pointed
 # at the copy -- so the `desktop-scheme` the SHELL spawns by name is the one in
-# here and never ~/.local/bin's -- `wallpaper-switch` is replaced there by a
-# stub that renders one template into the sandbox, XDG_STATE_HOME points at the
-# sandbox so the real ~/.local/state/desktop-scheme is never opened, the matugen
+# here and never ~/.local/bin's -- `desktop-colours` is the real one, reading a
+# wallpaper and a one-template matugen config out of the sandbox,
+# XDG_STATE_HOME points at the sandbox so the real ~/.local/state/desktop-scheme is never opened, the matugen
 # config is written here with no post_hook in it at all, and the compositor is a
 # headless labwc of this run's own with WAYLAND_DISPLAY and DISPLAY unset so it
 # cannot nest inside the session. The repository is opened for reading and for
@@ -230,7 +235,7 @@ trap cleanup EXIT
 # NOTHING IN THIS PROCESS MAY REACH A SESSION BUS. desktop-lib.sh's `warn` and
 # `die` call notify-send whenever stderr is not a terminal, and under CI -- or
 # under any harness that pipes output -- it is not. `rerender` warns on a
-# wallpaper-switch that failed, which is a case this file deliberately creates.
+# render that failed, which is a case this file deliberately creates.
 # A popup on somebody's desktop because a test ran is not acceptable, so the
 # bus address is pointed at a path that does not exist AND notify-send is
 # shadowed on PATH by a recorder. Both, because either alone is one typo from
@@ -293,8 +298,8 @@ SANDBOX_BIN="$sandbox/repo/bin/.local/bin"
 # AND THE COPY IS WHAT THE SHELL FINDS, which is the line that makes the rest of
 # this file safe. Config.qml spawns `desktop-scheme` by NAME, so whatever $PATH
 # answers is what a pin runs -- on the desktop this check is for, that is
-# ~/.local/bin's stow symlink into the real checkout, and through it the real
-# `wallpaper-switch`. Putting the sandbox first is what keeps a test run out of
+# ~/.local/bin's stow symlink into the real checkout, and through it a render
+# over the real desktop. Putting the sandbox first is what keeps a test run out of
 # somebody's session, and it is checked rather than assumed.
 export PATH="$SANDBOX_BIN:$PATH"
 [[ "$(command -v desktop-scheme)" == "$SANDBOX_BIN/desktop-scheme" ]] \
@@ -308,7 +313,9 @@ export PATH="$SANDBOX_BIN:$PATH"
 # and this file is not allowed to signal anything on the machine it runs on.
 mkdir -p "$sandbox/rendered"
 RENDERED="$sandbox/rendered/colors.json"
-MATUGEN_CONF="$sandbox/matugen.toml"
+# Where matugen looks by itself, since desktop-colours names no config.
+MATUGEN_CONF="$XDG_CONFIG_HOME/matugen/config.toml"
+mkdir -p "$(dirname "$MATUGEN_CONF")"
 [[ -r "$TEMPLATE" ]] || die "$TEMPLATE is missing -- there is nothing to render"
 {
     printf '# Written by tests/scheme-pinning.sh. No post_hook, by design.\n'
@@ -318,23 +325,33 @@ MATUGEN_CONF="$sandbox/matugen.toml"
     printf "output_path = '%s'\n" "$RENDERED"
 } > "$MATUGEN_CONF"
 
-# THE STAND-IN FOR wallpaper-switch, and it stands in for exactly one step of
-# it. `desktop-scheme` never renders anything itself: it writes its state and
-# calls `wallpaper-switch reapply`, which asks it back for `path` and hands
-# that file to matugen. This is that, with the image replaced by a fixed seed
-# colour -- `matugen color hex` rather than `matugen image` -- because the
-# accent is the wallpaper's half of the palette and every role this check reads
-# is on the scheme's half. A fixed seed also makes the accent identical in all
-# three renders, so a difference between them can only have come from the
-# scheme.
+# THE WALLPAPER, as wallpaper-switch would have recorded it: a small image and
+# the file that names it. One flat blue, because the accent is the wallpaper's
+# half of the palette and every role this check reads is on the scheme's half.
+python3 - "$sandbox/wallpaper.png" <<'EOF'
+import struct, sys, zlib
+
+def chunk(kind, data):
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+side = 64
+rows = (b"\0" + b"\x7a\xa2\xf7" * side) * side
+with open(sys.argv[1], "wb") as out:
+    out.write(b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(rows))
+              + chunk(b"IEND", b""))
+EOF
+printf '%s\n' "$sandbox/wallpaper.png" > "$XDG_CACHE_HOME/wallpaper-palette-source"
+
+# AND THE SCRIPT THAT MUST NOT RUN. Changing the scheme is not changing the
+# wallpaper, so anything that reaches this has gone back to redrawing one. Bar
+# `thumbs`, which the shell runs at startup and which draws nothing.
+redraws="$sandbox/wallpaper-switch-was-called"
 cat > "$SANDBOX_BIN/wallpaper-switch" <<EOF
 #!/usr/bin/env bash
-# Stand-in written by tests/scheme-pinning.sh. Not the real one.
-set -euo pipefail
-here="\$(dirname "\$(readlink -f "\$0")")"
-scheme_file="\$("\$here/desktop-scheme" path)"
-exec matugen color hex '#7aa2f7' --mode dark --quiet \\
-    -c '$MATUGEN_CONF' --import-json "\$scheme_file"
+[[ "\$*" == thumbs ]] || printf '%s\n' "\$*" >> "$redraws"
 EOF
 chmod +x "$SANDBOX_BIN/wallpaper-switch"
 
@@ -696,8 +713,19 @@ mutant "unpin forgets the user's choice" \
 # at every step and the desktop never changes colour at all -- the exact test
 # that passes because nothing happened.
 mutant "pinning renders nothing" \
-    's|^    if "\$ws" reapply >/dev/null; then|    if true; then|' \
+    's|^    if "\$BIN_DIR/desktop-colours" >/dev/null; then|    if true; then|' \
     round_trip
+
+# The render goes back to being wallpaper-switch's. The record has to be empty
+# before this mutant and not after it, or it was never able to say anything.
+[[ ! -e "$redraws" ]] \
+    || fail "a scheme change ran wallpaper-switch: $(paste -sd' ' "$redraws").
+        Recolouring the desktop must not redraw the wallpaper."
+mutant "a scheme change redraws the wallpaper" \
+    's|"\$BIN_DIR/desktop-colours" >/dev/null|"$BIN_DIR/wallpaper-switch" reapply >/dev/null|' \
+    round_trip
+[[ -s "$redraws" ]] \
+    || fail "the mutant above never reached wallpaper-switch, so the record proves nothing"
 
 # And the one this file was extended for: `chosen` falls back to what is in
 # effect, so a pin on a store with nothing in it records itself and the fresh

@@ -81,7 +81,7 @@ alphabetical order *is* grouped order.
 
 ## How the two halves join
 
-One matugen invocation, at `wallpaper-switch`'s "5. Regenerate the palette":
+One matugen invocation, in `desktop-colours`:
 
 ```sh
 matugen "${ACCENT_ARGS[@]}" --mode dark --quiet \
