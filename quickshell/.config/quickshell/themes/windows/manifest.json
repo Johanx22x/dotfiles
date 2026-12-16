@@ -1,7 +1,7 @@
 {
     "name": "windows",
     "title": "Windows 11",
-    "interface": 1,
+    "interface": 2,
     "palette": {
         "source": "pinned",
         "scheme": "windows-11-dark"
@@ -17,5 +17,14 @@
             "clock",
             "notifications"
         ]
+    },
+    "actions": {
+        "launcher": { "title": "Apps: open Start" },
+        "clipboard": {},
+        "powermenu": {},
+        "cheatsheet": {},
+        "wallpaper": {},
+        "quick-settings": { "title": "Shell: quick settings", "key": "Mod+D" },
+        "notification-centre": { "title": "Shell: notification centre", "key": "Mod+Shift+N" }
     }
 }

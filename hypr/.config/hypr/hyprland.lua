@@ -155,19 +155,6 @@ local terminal    = "kitty"
 -- are already in kitty.
 local fileManager = "nautilus"
 
--- Application launcher. No longer a script: like the power menu, this only
--- flips a property in the running shell, so `qs -d` has to be up for the
--- bind to do anything. See modules/launcher in the quickshell config.
-
-local menu        = "qs ipc call launcher toggle"
-
--- Power menu with confirmation (SUPER + SHIFT + ESCAPE).
--- No longer a script: the menu is a Quickshell module and this only flips a
--- property in the running shell. See modules/powermenu in the quickshell
--- config. `toggle` and not `open`, so the same shortcut puts it away.
-local powerMenu   = "qs ipc call powermenu toggle"
-
-
 -------------------------------
 ---- WALLPAPER COLOR SCHEME ----
 -------------------------------
@@ -622,23 +609,6 @@ local mainMod = "SUPER" -- Sets "Windows" key as main modifier
 -- Example binds, see https://wiki.hypr.land/Configuring/Basics/Binds/ for more
 hl.bind(mainMod .. " + RETURN", hl.dsp.exec_cmd(terminal), { description = "Apps: open a terminal" })
 local closeWindowBind = hl.bind(mainMod .. " + W", hl.dsp.window.close(), { description = "Windows: close the focused window" })
--- closeWindowBind:set_enabled(false)
--- Power menu (log out / restart / shut down) with confirmation.
--- This used to be SUPER + M with no protection at all and it ended the
--- session instantly; far too easy to hit by accident. Now it takes
--- SHIFT + ESCAPE and you still have to pick from the menu, where nothing is
--- preselected and a click anywhere outside dismisses it.
---
--- If nothing happens, the shell is not running: the menu lives inside
--- Quickshell now, so `qs -d` has to be up for this bind to do anything.
-hl.bind(mainMod .. " + SHIFT + ESCAPE", hl.dsp.exec_cmd(powerMenu), { description = "Shell: power menu" })
-
--- SUPER + M was deliberately free for a while; now the magic special
--- workspace lives there, after giving up S to screenshots.
--- The island's dashboard. Same call the click on the island makes, so the
--- key and the pointer cannot drift apart. D for dashboard; it was free.
-hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("qs ipc call island dashboard"), { description = "Shell: open the dashboard" })
-
 -- Do not disturb. N for notifications; it was free.
 --
 -- A key and not only the switch in the dashboard, because the moment it is
@@ -647,17 +617,6 @@ hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("qs ipc call island dashboard"), { de
 -- Turning it on is silent by design; the badge beside the island is how it
 -- stays visible afterwards.
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("qs ipc call dnd toggle"), { description = "Shell: mute notifications (do not disturb)" })
-
--- ...and the other half: what came in while it was muted, or while you were
--- not at the desk. Same key with SHIFT, because it is the same subject.
---
--- TOGGLES. It used to only open, back when it was `island notifications` and
--- the list was a tab of the dashboard: a key that opened something on a named
--- tab could not close it without also deciding what "close" meant for the
--- other three. The list is its own widget now -- the bell at the right end of
--- the bar -- so pressing this again puts away what pressing it put up, which
--- is what SUPER + D and every button on that end of the bar already do.
-hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd("qs ipc call notifications history"), { description = "Shell: notification history" })
 
 -- The shell's own settings. C for config; it was the only letter near it that
 -- was free, and S, P and O are all spoken for by screenshots, pseudotile and
@@ -673,46 +632,11 @@ hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd("qs ipc call notifications hi
 -- opens at.
 hl.bind(mainMod .. " + C", hl.dsp.exec_cmd("qs ipc call settings toggle"), { description = "Shell: settings" })
 
--- The cheatsheet: every bind that carries a description, laid out by category.
---
--- It reads `hyprctl binds` rather than this file, so the two cannot drift: the
--- compositor is the one that knows what is actually bound right now. The only
--- thing a new bind needs in order to show up is a description, in the
--- "Category: what it does" form used throughout the section below. A bind with
--- no description is deliberately invisible there.
---
--- SUPER + / because ? is the help key everywhere and / is where it lives
--- unshifted. It was free, and it is the only bind whose job is to explain the
--- others, so it belongs to the shell rather than to any category.
---
--- TWO BINDS FOR ONE KEY, and the second one is not a spare: it is the same
--- physical key seen through a different layout.
---
--- A KEYSYM WRITTEN HERE IS REALLY A POSITION ON THE KEYBOARD. Hyprland
--- resolves binds against the FIRST layout in kb_layout and not against the
--- one that is active -- `input:resolve_binds_by_sym` would change that and is
--- not set anywhere in this config. So `slash` means "wherever slash sits in
--- layout number one", and with `us` first that is AB10, the key right of the
--- period. On a Spanish keyboard the very same key prints `-`, which is why
--- SUPER + `-` opened this sheet for anyone typing in Spanish: the position was
--- fixed even though the label was not.
---
--- WHAT MOVED. kb_layout used to be `us` and nothing else, written once in the
--- input block above. It is not any more: desktop-tweak generates tweaks.lua,
--- which is read at the end of this file and overrides it, and the layout
--- selector ROTATES the list so the active layout is the first entry. Choose
--- Spanish and `es`/`latam` becomes layout number one -- where AB10 is `minus`
--- and `slash` only exists as Shift+7, which cannot match a bind whose modmask
--- is SUPER alone. One bind on `slash` left the cheatsheet with no way in at
--- all, on a key nobody had touched.
---
--- Binding both keysyms puts one of them on AB10 whichever layout leads, so the
--- sheet keeps the key it always had and the other spelling costs a `-` on the
--- number row that nothing else wanted. THIS IS THE ONLY PUNCTUATION BIND IN
--- THE FILE, which is why it is the only one that had to learn this: letters
--- sit in the same holes in every latin layout, punctuation does not.
-hl.bind(mainMod .. " + slash", hl.dsp.exec_cmd("qs ipc call cheatsheet toggle"), { description = "Shell: this cheatsheet" })
-hl.bind(mainMod .. " + minus", hl.dsp.exec_cmd("qs ipc call cheatsheet toggle"), { description = "Shell: this cheatsheet" })
+-- THE LAUNCHER, THE POWER MENU, THE CHEATSHEET and every other surface a theme
+-- draws are not bound here. The theme says which of them it has, and
+-- `desktop-binds` writes their chords into theme-binds.lua, read near the end of
+-- this file. The settings window above is the exception, because it is the way
+-- back out of a theme.
 
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager), { description = "Apps: open the file manager" })
 -- Toggle floating. It used to be SUPER+V, Hyprland's example bind, but that
@@ -725,7 +649,7 @@ hl.bind(mainMod .. " + T", hl.dsp.window.float({ action = "toggle" }), { descrip
 -- CAREFUL: pin only acts on floating windows, so the order is SUPER+T and
 -- then SUPER+SHIFT+T. And it is per monitor: it does not cross over.
 hl.bind(mainMod .. " + SHIFT + T", hl.dsp.window.pin(), { description = "Windows: pin a floating window to every workspace" })
-hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(menu), { description = "Apps: open the launcher" })
+
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo(), { description = "Windows: pseudotile" })
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"), { description = "Windows: flip the split direction" })  -- dwindle only
 
@@ -779,19 +703,6 @@ end
 hl.bind(mainMod .. " + M",         hl.dsp.workspace.toggle_special("magic"), { description = "Workspaces: show or hide the magic scratchpad" })
 hl.bind(mainMod .. " + SHIFT + M", hl.dsp.window.move({ workspace = "special:magic" }), { description = "Workspaces: send the window to the scratchpad" })
 
--- Wallpapers: SUPER+SHIFT+W opens the carousel, the shell's fullscreen picker.
--- Applying one from there regenerates the accent palette (the shell, kitty,
--- window borders), because it goes through wallpaper-switch like everything
--- else does.
---
--- IT USED TO BE TWO BINDS THAT CHANGED THE WALLPAPER WITHOUT SHOWING IT --
--- this one stepped to the next image alphabetically and SUPER+SHIFT+A picked
--- at random. With fifty pictures in the collection that is a lottery played
--- one keypress at a time, so the chord that people already reach for now opens
--- the thing that lets you look. Random survives as a launcher command, where
--- it reads as the deliberate "surprise me" it is.
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("qs ipc call wallpaper toggle"), { description = "Look: choose a wallpaper" })
-
 -- The keyboard layout, one step along the cycle configured in the settings
 -- window (SUPER + C, Input). K for keyboard, and it was free.
 --
@@ -837,15 +748,6 @@ hl.bind(mainMod .. " + ALT + S",   hl.dsp.exec_cmd("hyprshot -m output -m active
 -- worth keeping -- and that is also the one caveat: a global bind on a plain
 -- ALT combination takes ALT+Z away from every application that wanted it.
 hl.bind("ALT + Z", hl.dsp.exec_cmd("qs ipc call replay save"), { description = "Capture: save the last 30 seconds" })
-
--- Clipboard history. It opens the shell's launcher straight into its
--- clipboard picker instead of a dmenu: images are shown as images there,
--- which a text menu could never do -- cliphist only reports binary entries as
--- a description like "[[ binary data 7 KiB png 234x119 ]]".
---
--- cliphist itself stays: it is the store, and the two `wl-paste --watch`
--- processes above keep filling it. Only the picking moved.
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("qs ipc call launcher clipboard"), { description = "Apps: clipboard history" })
 
 -- Scroll through existing workspaces with mainMod + scroll
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }), { description = "Workspaces: next existing workspace" })
@@ -1364,6 +1266,19 @@ require("gaming")
 -- pcall + dofile like the rest: no file is the normal case on a fresh clone,
 -- and a broken one leaves the tracked values standing.
 pcall(dofile, os.getenv("HOME") .. "/.config/hypr/tweaks.lua")
+
+
+-------------------------
+---- THE THEME'S BINDS ----
+-------------------------
+
+-- Generated by `desktop-binds` from the current theme's manifest, untracked like
+-- tweaks.lua. It leaves out any chord this file already uses, because hl.bind
+-- appends: the same chord twice fires both. Before local.lua, so that a chord can
+-- still be taken back there with hl.unbind.
+--
+-- Missing on a fresh clone until the shell has started once.
+pcall(dofile, os.getenv("HOME") .. "/.config/hypr/theme-binds.lua")
 
 
 -------------------------

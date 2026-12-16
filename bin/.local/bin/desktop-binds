@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""desktop-binds -- the shortcuts of the current theme, for either compositor.
+
+    desktop-binds apply [THEME]      write them, and reload if they changed
+    desktop-binds list               id, keys, where the keys come from, title
+    desktop-binds set ID KEY [KEY]   use these keys for that action instead
+    desktop-binds set ID none        no key for that action
+    desktop-binds reset ID           back to what the theme asks for
+
+A theme says in its manifest which actions it has. The shortcuts come out of
+that, so a key only exists while something answers it: switch to a theme with no
+dashboard and the dashboard's key is gone instead of dead.
+
+WHOSE KEY WINS. A key set here by hand, then the theme's, then the suggestion in
+quickshell/actions.json. A key the compositor's own config already uses is never
+taken, whoever asks: Hyprland would run both binds and niri would refuse one of
+them. It is reported as `skipped` instead, and Settings shows it.
+
+The shell runs `apply` at startup and on every theme change. Nothing is written
+and nothing is reloaded when the result is the same as last time.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+
+SHELL = CONFIG / "quickshell"
+SUGGESTED = SHELL / "actions.json"
+STATE_FILE = STATE / "desktop-binds"
+
+HYPR_DIR = CONFIG / "hypr"
+NIRI_DIR = CONFIG / "niri"
+HYPR_OUT = HYPR_DIR / "theme-binds.lua"
+NIRI_OUT = NIRI_DIR / "theme-binds.kdl"
+
+ID = re.compile(r"[a-z][a-z0-9-]*")
+CHORD = re.compile(r"(?:(?:Mod|Ctrl|Alt|Shift)\+)*[A-Za-z0-9_]+")
+
+# hyprctl's modmask bits, and the one spelling niri and Hyprland disagree on
+# among the keys a shortcut is likely to use.
+MODMASK = {"Shift": 1, "Ctrl": 4, "Alt": 8, "Mod": 64}
+
+
+def die(message):
+    sys.exit(f"desktop-binds: {message}")
+
+
+def fold(chord):
+    """One spelling per chord: modifiers in any order and any case are the same."""
+    *mods, key = chord.split("+")
+    names = {"super": "mod", "mod": "mod", "win": "mod", "control": "ctrl"}
+    mods = frozenset(names.get(mod.lower(), mod.lower()) for mod in mods)
+    key = {"enter": "return", "esc": "escape"}.get(key.lower(), key.lower())
+    return mods, key
+
+
+# ---------------- What is on disk ----------------
+
+def read_json(path, what):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        die(f"{what} is missing: {path}")
+    except json.JSONDecodeError as exc:
+        die(f"{what} is not JSON: {path}: {exc}")
+
+
+def read_state():
+    """(theme, {id: [key, ...]}). An empty list is `none`, which is a choice."""
+    theme, keys = "", {}
+    try:
+        lines = STATE_FILE.read_text().splitlines()
+    except FileNotFoundError:
+        return theme, keys
+    for line in lines:
+        kind, _, rest = line.partition("\t")
+        if kind == "theme":
+            theme = rest
+        elif kind == "key":
+            name, _, chords = rest.partition("\t")
+            keys[name] = chords.split()
+    return theme, keys
+
+
+def write_atomic(path, text):
+    """Both compositors' includes are watched or re-read whole: never half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(handle, "w") as out:
+        out.write(text)
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+
+
+def write_state(theme, keys):
+    lines = [f"theme\t{theme}"]
+    lines += [f"key\t{name}\t{' '.join(chords)}" for name, chords in sorted(keys.items())]
+    write_atomic(STATE_FILE, "\n".join(lines) + "\n")
+
+
+def actions_of(theme, chosen):
+    """[(id, title, keys, source)] for everything the theme says it has."""
+    suggested = read_json(SUGGESTED, "the list of suggested keys")
+    manifest = read_json(SHELL / "themes" / theme / "manifest.json", f"the manifest of {theme}")
+    out = []
+    for name, wanted in (manifest.get("actions") or {}).items():
+        default = suggested.get(name, {})
+        title = wanted.get("title") or default.get("title")
+        if not ID.fullmatch(name) or not title:
+            print(f"desktop-binds: {theme}: {name} has no title, or is not a usable name",
+                  file=sys.stderr)
+            continue
+        if ": " not in title:
+            title = f"Shell: {title}"
+        if name in chosen:
+            keys, source = chosen[name], "yours"
+        elif "key" in wanted:
+            keys = wanted["key"]
+            keys, source = [keys] if isinstance(keys, str) else (keys or []), "theme"
+        else:
+            keys, source = default.get("keys", []), "suggested"
+        out.append((name, title, [key for key in keys if CHORD.fullmatch(key)], source))
+    return out
+
+
+# ---------------- Keys that are already taken ----------------
+
+def taken_niri():
+    """What config.kdl and local.kdl bind themselves."""
+    chords = {}
+    line = re.compile(r'^[ \t]*([A-Za-z0-9_+]+)((?:[ \t]+[a-z-]+=(?:"[^"]*"|[^ \t{]+))*)[ \t]*\{', re.M)
+    title = re.compile(r'hotkey-overlay-title="([^"]+)"')
+    for name in ("config.kdl", "local.kdl"):
+        try:
+            text = (NIRI_DIR / name).read_text()
+        except OSError:
+            continue
+        for match in line.finditer(text):
+            if "+" in match[1] or match[1].startswith("XF86"):
+                found = title.search(match[2])
+                chords[fold(match[1])] = found[1] if found else name
+    return chords
+
+
+def taken_hyprland(ours):
+    """What the running Hyprland has bound, minus what this script put there."""
+    try:
+        out = subprocess.run(["hyprctl", "binds", "-j"], capture_output=True, text=True, timeout=5)
+        binds = json.loads(out.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return {}
+    chords = {}
+    for bind in binds:
+        if bind.get("submap") or bind.get("description") in ours:
+            continue
+        mods = [name for name, bit in MODMASK.items() if bind.get("modmask", 0) & bit]
+        key = bind.get("key") or f"code:{bind.get('keycode')}"
+        chords[fold("+".join(mods + [key]))] = bind.get("description") or "another bind"
+    return chords
+
+
+# ---------------- Writing them ----------------
+
+HEADER = "Generated by desktop-binds from the theme's manifest. Do not edit."
+
+
+def settle(actions, taken):
+    """Who gets which key: first come, first served, and nobody takes a used one."""
+    used, granted, skipped = dict(taken), [], []
+    for name, title, keys, _ in actions:
+        for key in keys:
+            holder = used.get(fold(key))
+            if holder is not None:
+                skipped.append((name, key, holder))
+                continue
+            used[fold(key)] = title
+            granted.append((name, title, key))
+    return granted, skipped
+
+
+def quoted(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def render_hyprland(granted):
+    lines = [f"-- {HEADER}"]
+    for name, title, key in granted:
+        chord = " + ".join({"Mod": "SUPER"}.get(part, part.upper() if part in MODMASK else part)
+                           for part in key.split("+"))
+        lines.append(f'hl.bind({quoted(chord)}, hl.dsp.exec_cmd("qs ipc call action run {name}"), '
+                     f'{{ description = {quoted(title)} }})')
+    return "\n".join(lines) + "\n"
+
+
+def render_niri(granted):
+    lines = [f"// {HEADER}", "binds {"]
+    lines += [f'    {key} hotkey-overlay-title={quoted(title)} '
+              f'{{ spawn "qs" "ipc" "call" "action" "run" "{name}"; }}'
+              for name, title, key in granted]
+    return "\n".join(lines + ["}"]) + "\n"
+
+
+def update(path, text):
+    try:
+        if path.read_text() == text:
+            return False
+    except OSError:
+        pass
+    write_atomic(path, text)
+    return True
+
+
+def apply(theme, keys):
+    actions = actions_of(theme, keys)
+    live_hyprland = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+    skipped = []
+
+    if HYPR_DIR.is_dir():
+        # Titles from the file on disk too: those binds are still live until the
+        # reload below, and a theme being left must not block the one arriving.
+        ours = {title for _, title, _, _ in actions}
+        try:
+            ours |= {json.loads(title) for title in
+                     re.findall(r'description = ("(?:[^"\\]|\\.)*")', HYPR_OUT.read_text())}
+        except OSError:
+            pass
+        granted, refused = settle(actions, taken_hyprland(ours) if live_hyprland else {})
+        if live_hyprland:
+            skipped = refused
+        # A bind cannot be pushed into a running Hyprland: hl.bind appends, so
+        # the old one would stay. niri watches its includes and needs nothing.
+        if update(HYPR_OUT, render_hyprland(granted)) and live_hyprland:
+            subprocess.run(["hyprctl", "reload"], stdout=subprocess.DEVNULL, check=False)
+
+    if NIRI_DIR.is_dir():
+        granted, refused = settle(actions, taken_niri())
+        if not live_hyprland:
+            skipped = refused
+        update(NIRI_OUT, render_niri(granted))
+
+    for name, key, holder in skipped:
+        print(f"skipped\t{name}\t{key}\t{holder}")
+
+
+def main():
+    args = sys.argv[1:]
+    command = args[0] if args else ""
+    theme, keys = read_state()
+
+    if command == "apply" and len(args) <= 2:
+        wanted = args[1] if len(args) == 2 else theme
+        if not wanted:
+            die("which theme? Nothing has been applied yet")
+        if wanted != theme:
+            read_json(SHELL / "themes" / wanted / "manifest.json", f"the manifest of {wanted}")
+            write_state(wanted, keys)
+        apply(wanted, keys)
+        return
+
+    if command not in ("list", "set", "reset") or not theme:
+        die("nothing has been applied yet" if not theme and command in ("list", "set", "reset")
+            else __doc__.split("\n\n")[1])
+
+    if command == "list":
+        for name, title, chords, source in actions_of(theme, keys):
+            print(f"{name}\t{' '.join(chords) or 'none'}\t{source}\t{title}")
+        return
+
+    if len(args) < 2 or not ID.fullmatch(args[1]):
+        die("which action? See `desktop-binds list`")
+    if command == "reset":
+        keys.pop(args[1], None)
+    else:
+        chords = [] if args[2:] == ["none"] else args[2:]
+        bad = [chord for chord in chords if not CHORD.fullmatch(chord)]
+        if bad or not args[2:]:
+            die(f"not a key: {' '.join(bad) or '(nothing)'}. Write it like Mod+Shift+N")
+        keys[args[1]] = chords
+    write_state(theme, keys)
+    apply(theme, keys)
+
+
+if __name__ == "__main__":
+    main()

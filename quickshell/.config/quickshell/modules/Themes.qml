@@ -134,9 +134,9 @@ Singleton {
     // claim the same one. It is a promise about the seam rather than about the
     // shell's version: what a theme is handed, what it is expected to draw,
     // and where its files are looked for. The day any of that changes in a way
-    // an existing theme cannot survive, this goes to 2 and every theme that
+    // an existing theme cannot survive, this goes up and every theme that
     // has not been updated stops being loaded instead of half-drawing.
-    readonly property int interfaceVersion: 1
+    readonly property int interfaceVersion: 2
 
     // The theme that ships with the shell, and where everything lands when the
     // configured one cannot be used. It is the one name the host is allowed to
@@ -166,6 +166,20 @@ Singleton {
     // carries a title per theme; this is still the answer for anything that
     // wants to name the one being drawn without going through a list.
     property string title: ""
+
+    // WHAT THE THEME BEING DRAWN SAYS IT CAN DO, by action id, out of its
+    // manifest. `null` until the manifests have been read, a moment after
+    // startup: "not known yet" and "has none" are different answers, and only the
+    // second one means a surface should not be looked for.
+    //
+    // Read off the catalogue and not off the configured manifest, so that a theme
+    // refused in favour of the fallback does not lend it a list of its own.
+    readonly property var actions: root.available
+        .find(theme => theme.name === root.name)?.actions ?? null
+
+    function offers(action: string): bool {
+        return root.actions !== null && root.actions[action] !== undefined;
+    }
 
     // ---------------- Every theme on disk, and what is wrong with it --------
     //
@@ -293,6 +307,7 @@ Singleton {
                 title: name,
                 declaredName: undefined,
                 declaredInterface: undefined,
+                actions: ({}),
                 fault: "unreadable"
             };
         }
@@ -302,6 +317,7 @@ Singleton {
             title: manifest.title || name,
             declaredName: manifest.name,
             declaredInterface: manifest.interface,
+            actions: manifest.actions ?? ({}),
             fault: manifest.interface === root.interfaceVersion ? "" : "interface"
         };
     }

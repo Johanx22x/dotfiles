@@ -65,6 +65,7 @@ import Quickshell.Widgets
 import QtQuick.Effects
 import QtQuick
 import qs
+import qs.modules
 import qs.components
 import qs.modules.island
 import qs.modules.notifications
@@ -425,79 +426,18 @@ Item {
             // the argument passes -- but the dashboard is one panel with one
             // place it is drawn, and a click that opened it behind the
             // singleton's back would be a copy nothing could move or close.
-            IslandState.toggleDashboardOn(root.popout.screen?.name ?? "");
+            Panels.toggleOn("dashboard", root.popout.screen?.name ?? "");
         }
     }
 
-    // ---------------- Drawing the dashboard ----------------
-    //
-    // WHETHER THIS BAR IS THE ONE SHOWING IT. IslandState.dashboardScreen holds
-    // the connector name of the bar the dashboard is on, or "" when it is down;
-    // every Island compares that against its own bar and at most one of them
-    // matches. That is what makes SUPER + D open ONE dashboard: the keybind
-    // reaches every Island there is, and it used to make each of them toggle
-    // its own popout, so the panel appeared on every monitor carrying a bar.
-    //
-    // AND IT IS WHAT MAKES IT MOVE. The string is retargeted when the focus
-    // settles on another monitor, so this goes false on the bar that had it and
-    // true on the bar that now does, and the panel is torn down on one side and
-    // built on the other. See the header over dashboardScreen in IslandState.
-    readonly property bool showsDashboard: IslandState.dashboardScreen !== ""
-        && IslandState.dashboardScreen === (root.popout.screen?.name ?? "")
-
-    // WHAT THE MOVE COSTS, written where somebody will look for it: the panel
-    // is REBUILT. The popout destroys its content when it closes -- that is how
-    // a popout is kept from carrying stale state between openings -- so the
-    // dashboard that appears on the other monitor is a new one, and anything it
-    // was holding that is not derived from a singleton is gone. In practice
-    // that is the calendar's month, which already resets on every close for the
-    // same reason; the clock, the media block and the readings all come off
-    // Track, Volume, Brightness and Compositor and rebuild identical. The
-    // launcher looks like it pays the same price for the same reason -- its
-    // query is a property on a window Variants rebuilds -- but that is read off
-    // the code rather than watched happening, so take it as the argument it is
-    // and not as a measurement.
-    function syncDashboard(): void {
-        // The Component at the bottom of this file may not exist yet if this
-        // runs while the object is still being built. Completion calls it
-        // again, so there is nothing to lose by waiting.
-        if (!dashboardComponent)
-            return;
-
-        if (root.showsDashboard)
-            root.popout.openAt(root.anchorX(), dashboardComponent);
-        else if (root.popout.contentComponent === dashboardComponent)
-            root.popout.close();
-    }
-
-    onShowsDashboardChanged: root.syncDashboard()
-
-    // A bar built while the dashboard is already up on it -- a monitor plugged
-    // back in, the bar switched on for a screen in the settings window -- gets
-    // it drawn without waiting for the string to change again.
-    Component.onCompleted: root.syncDashboard()
-
-    // THE OTHER DIRECTION, and it is what keeps the string from outliving the
-    // panel. The popout can stop showing the dashboard without anybody asking
-    // the singleton: a click outside dismisses it through FocusGrab, a click on
-    // the bar's own empty space closes it, the tray or the bell takes the
-    // window over with something else. Any of those leaves this bar showing
-    // something that is not the dashboard while the string still says it is
-    // here, and the next focus change would move a panel that is not up.
-    //
-    // Guarded on showsDashboard so it is the bar that HAS the panel doing the
-    // clearing. On a move the string changes first, so the bar losing it is
-    // already not the one showing it by the time its popout closes -- which is
-    // exactly the difference between a move and a dismissal.
-    Connections {
-        target: root.popout
-
-        function onContentComponentChanged(): void {
-            const mine = root.popout.contentComponent === dashboardComponent;
-
-            if (root.showsDashboard && !mine)
-                IslandState.dashboardScreen = "";
-        }
+    // The shortcut, the click and whatever else opens this panel all go through
+    // Panels, which also moves it when the focus settles on another monitor. This
+    // is the bar's end of that; see components/PanelBinding.qml.
+    PanelBinding {
+        panel: "dashboard"
+        popout: root.popout
+        content: dashboardComponent
+        anchorX: () => root.anchorX()
     }
 
     // A ClippingRectangle and not a Rectangle, because the cover art is drawn

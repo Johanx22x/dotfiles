@@ -107,15 +107,36 @@ The next host module that only a theme reaches for belongs on that line too.
 
 ## HOW A THEME IS LOADED
 
-`manifest.json` is what makes a directory a theme. It is five keys today:
+`manifest.json` is what makes a directory a theme. The keys every
+theme needs:
 
 ```json
 {
     "name": "genesis",
     "title": "Genesis",
-    "interface": 1
+    "interface": 2,
+    "actions": {
+        "launcher": {},
+        "widgets": { "title": "Shell: widgets board", "key": "Mod+W" }
+    }
 }
 ```
+
+`actions` is everything this theme offers that a key can open, and it is where
+the shortcuts come from: `desktop-binds` turns the list into binds for whichever
+compositor is running, every time the theme changes. Leave an action out and its
+key does not exist. Add one and it has a key, with nothing to edit outside the
+theme.
+
+- `{}` takes the title and the key suggested in `actions.json`, so the launcher
+  stays on the same key from one theme to the next.
+- `launcher`, `clipboard`, `powermenu`, `cheatsheet` and `wallpaper` are the ones
+  whose state the core keeps; the theme draws their file.
+- Any other name is the theme's own. Put a `PanelBinding` with that name on the
+  bar and it opens in the bar's popout, or handle `Actions.triggered`.
+- A key the compositor's config already uses is never taken.
+
+`tests/theme-actions.py` fails on an action nothing answers.
 
 `interface` is a promise about the seam -- what a theme is handed, what it is
 expected to draw, where its files are looked for -- and the host refuses a

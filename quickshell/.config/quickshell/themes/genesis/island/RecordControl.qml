@@ -37,7 +37,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs
-import qs.modules.island
+import qs.modules
 import qs.modules.recorder
 
 Item {
@@ -140,7 +140,7 @@ Item {
                     // component is destroyed by the very close it just asked
                     // for. See the note on startDelayed.
                     onClicked: {
-                        IslandState.closeDashboard();
+                        Panels.close();
                         RecorderState.startDelayed(option.modelData.id);
                     }
                 }

@@ -1,11 +1,20 @@
 {
     "name": "genesis",
     "title": "Genesis",
-    "interface": 1,
+    "interface": 2,
     "palette": {
         "source": "scheme"
     },
     "font": {
         "source": "user"
+    },
+    "actions": {
+        "launcher": {},
+        "clipboard": {},
+        "powermenu": {},
+        "cheatsheet": {},
+        "wallpaper": {},
+        "dashboard": {},
+        "notifications": {}
     }
 }

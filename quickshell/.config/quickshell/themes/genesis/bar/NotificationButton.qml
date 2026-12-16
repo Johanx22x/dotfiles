@@ -76,6 +76,8 @@
 
 import QtQuick
 import qs
+import qs.modules
+import qs.components
 // BOTH HALVES OF THE NOTIFICATIONS MODULE, which is the clearest place in
 // the tree to see the seam. NotificationState is the host's -- the daemon's
 // store, the mute, the IpcHandler -- and NotificationHistory is this theme's
@@ -142,61 +144,14 @@ Item {
         return root.popout.screen?.width ?? 0;
     }
 
-    // THE KEYBIND AND THE BADGE both arrive through NotificationState, and so
-    // does the click on this button. They used to be SIGNALS on that singleton,
-    // with a note saying whether the panel is up is the popout's business and a
-    // flag there would be a second source of truth -- the same note IslandState
-    // carried about the dashboard, and the same reason it no longer does. A
-    // panel that has to move between monitors needs somebody who can see all
-    // the bars at once, and a popout can only see itself.
-    //
-    // WHETHER THIS BAR IS THE ONE SHOWING THE LIST, and it is the dashboard's
-    // rule with a different string -- see the block over showsDashboard in
-    // themes/genesis/island/Island.qml, which carries the long version.
-    //
-    // The short one: NotificationState.historyScreen names the bar the list is
-    // drawn on, every bell compares it against its own bar, at most one
-    // matches. SUPER + SHIFT + N reaches every bar and used to make each of
-    // them open its own copy; now it names one, and when the focus settles on
-    // another monitor the string is retargeted and the panel moves.
-    readonly property bool showsHistory: NotificationState.historyScreen !== ""
-        && NotificationState.historyScreen === (root.popout.screen?.name ?? "")
-
-    // The move REBUILDS the list -- a layer surface belongs to one output. The
-    // rows come back off NotificationState.history unchanged; the one thing
-    // that would not is where the list was scrolled to, which is why that
-    // offset lives on the singleton rather than in the ListView.
-    function syncHistory(): void {
-        // Waiting for the Component further down to exist. Completion calls
-        // this again, so nothing is lost by returning here.
-        if (!historyComponent)
-            return;
-
-        if (root.showsHistory)
-            root.popout.openAt(root.anchorX(), historyComponent);
-        else if (root.popout.contentComponent === historyComponent)
-            root.popout.close();
-    }
-
-    onShowsHistoryChanged: root.syncHistory()
-
-    Component.onCompleted: root.syncHistory()
-
-    // Clearing the string when the popout stops showing the list for any reason
-    // nobody told the singleton about -- a click outside, a click on the bar,
-    // the tray taking the window over. Guarded on showsHistory so it is the bar
-    // that HAS the panel doing it: on a move the string changes first, so the
-    // bar losing the list is already not the one showing it when its popout
-    // closes, which is what tells a move apart from a dismissal.
-    Connections {
-        target: root.popout
-
-        function onContentComponentChanged(): void {
-            const mine = root.popout.contentComponent === historyComponent;
-
-            if (root.showsHistory && !mine)
-                NotificationState.historyScreen = "";
-        }
+    // The shortcut, the click and whatever else opens this panel all go through
+    // Panels, which also moves it when the focus settles on another monitor. This
+    // is the bar's end of that; see components/PanelBinding.qml.
+    PanelBinding {
+        panel: "notifications"
+        popout: root.popout
+        content: historyComponent
+        anchorX: () => root.anchorX()
     }
 
     Rectangle {
@@ -296,7 +251,7 @@ Item {
             // says so -- and through the singleton rather than straight at the
             // popout, so what it opens is the one list that can be moved and
             // closed from anywhere rather than a copy nobody owns.
-            NotificationState.toggleHistoryOn(root.popout.screen?.name ?? "");
+            Panels.toggleOn("notifications", root.popout.screen?.name ?? "");
         }
     }
 

@@ -222,6 +222,13 @@ ShellRoot {
         Component.onCompleted: Surfaces.armed
     }
 
+    // THE THEME'S SHORTCUTS ARE WRITTEN FROM LOGIN, and this line is what lets
+    // them: nothing reads this singleton until a shortcut is pressed, and there are
+    // no shortcuts to press until it has run.
+    Scope {
+        Component.onCompleted: Actions.armed
+    }
+
     // A MONITOR THAT COMES BACK GETS ITS VIDEO WALLPAPER BACK. One of the two
     // programs that can play it only opens its surfaces at startup, and this
     // process is the one that already hears about monitors on every compositor.
@@ -245,9 +252,9 @@ ShellRoot {
     // EVERY SURFACE BELOW IS THE SAME SHAPE, and the shape is the seam. This
     // file says WHAT exists and on which screens; the `file` is a path inside
     // whatever theme is current and is the only thing that changes between
-    // them. A theme that draws a bar differently changes nothing here; a theme
-    // that has no bar at all cannot say so yet -- the list of surfaces is
-    // written out below rather than read off the theme's manifest.
+    // them. A theme that draws a bar differently changes nothing here. The ones
+    // with an `action` are optional: a theme whose manifest does not list that
+    // action has no such surface, and no shortcut for it. See modules/Actions.qml.
 
     // A Bar on each screen that is meant to have one -- the main screen alone
     // until the Bar page says otherwise. See Screens.qml for how the main one
@@ -285,6 +292,7 @@ ShellRoot {
 
         ThemeSurface {
             file: "launcher/Launcher.qml"
+            action: "launcher"
         }
     }
 
@@ -296,6 +304,7 @@ ShellRoot {
 
         ThemeSurface {
             file: "powermenu/PowerMenu.qml"
+            action: "powermenu"
         }
     }
 
@@ -307,6 +316,7 @@ ShellRoot {
 
         ThemeSurface {
             file: "wallpaper/WallpaperCarousel.qml"
+            action: "wallpaper"
         }
     }
 
@@ -319,6 +329,7 @@ ShellRoot {
 
         ThemeSurface {
             file: "cheatsheet/Cheatsheet.qml"
+            action: "cheatsheet"
         }
     }
 
