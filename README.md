@@ -472,15 +472,15 @@ until that profile is declared there and made the default, the linked
 `~/.zen/rice/` is an orphan and the browser theming silently does nothing. What
 has to be true, and why, is at the top of `zen/.zen/rice/user.js`.
 
-A wallpaper can also be a video: `mp4` `webm` `mkv` play through mpvpaper with
-hardware decoding, and keep playing when covered, while stills and animated GIFs
-go through awww.
+A wallpaper can also be a video: `mp4` `webm` `mkv` play with hardware decoding,
+and keep playing when covered, while stills and animated GIFs go through awww.
 
-There is a second, lighter video engine to try: `yay -S skwd-paper-bin`, then
-`wallpaper-switch engine skwd`. It uses a fifth of the processor time and less
-video memory, and fades between videos. It is a beta, so mpvpaper stays the
-default and takes over any video the other one does not draw.
-`wallpaper-switch engine mpvpaper` goes back.
+Videos are played by `skwd-wall-vk`, from
+[skwd-paper](https://github.com/liixini/skwd-paper), which fades from one to the
+next and takes a fifth of the processor time mpvpaper did. It is a beta, so
+mpvpaper stays installed: it plays any video the other one does not draw, and
+all of them where `skwd-paper-bin` is missing. `wallpaper-switch engine
+mpvpaper` puts it back in charge.
 
 You pick one by looking at it. **SUPER + SHIFT + W** opens a fullscreen carousel
 of the collection — five cards at a time, the middle one large and, if it is a
@@ -498,14 +498,11 @@ wallpaper-switch still                   # freeze a live wallpaper where it is
 wallpaper-switch thumbs                  # rebuild the caches the carousel draws
 ```
 
-Those caches are four, under `~/.cache`, one entry each per wallpaper: a 960 px
+Those caches are three, under `~/.cache`, one entry each per wallpaper: a 960 px
 thumbnail of every one of them, because decoding a 4K PNG to fill a card costs a
 fifth of a second; and, for the videos, a still frame — because nothing else can
-draw one — a directory of numbered JPEGs, six seconds at 15 fps and 960 px wide,
-which is what the carousel flips through, and a playback copy scaled to what the
-monitors actually ask for. That last one is only ever scaled **down**: there is
-no quality hiding in pixels the source never had, so a 4K clip stays 4K on the
-day a 4K monitor arrives and shrinks again if it leaves. **The carousel no
+draw one — and a directory of numbered JPEGs, six seconds at 15 fps and 960 px
+wide, which is what the carousel flips through. **The carousel no
 longer decodes video at all.** A short clip and a media player were the previous
 design and the player was the cost: on this hardware it holds a CUDA context and
 412 MB of VRAM for as long as it exists and takes a quarter of a second to
