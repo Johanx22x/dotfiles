@@ -15,7 +15,7 @@
 // machine -- ending with the clock and the connectivity indicators at the
 // far edge, the things you glance at rather than read.
 //
-// Groups (components/Group.qml) mark what belongs together. Lone indicators
+// Groups (Group.qml) mark what belongs together. Lone indicators
 // sit directly on the bar, or it turns into a fence of pills.
 
 import Quickshell
@@ -31,6 +31,7 @@ import qs.modules
 // own name is one `cp -r` away from being a second theme.
 import "../island"
 import "../notifications"
+import "../widgets"
 
 PanelWindow {
     id: bar

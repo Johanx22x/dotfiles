@@ -189,7 +189,7 @@ Column {
 
     // The two month steppers.
     //
-    // IT WAS components/MenuRow.qml, which is the row a tray menu is built
+    // IT WAS A MenuRow, which is the row a tray menu is built
     // out of and paints itself from Theme. Two of them here meant the only
     // part of this calendar that could not follow `ink` was the pair of
     // arrows, and on the dashboard's photographic ground that is the pair

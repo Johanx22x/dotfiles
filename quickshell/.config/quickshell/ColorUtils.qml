@@ -8,7 +8,7 @@
 // answer for one-off adjustments and nothing here replaces it.
 //
 // What needed more was the media card, which derives a WHOLE palette from the
-// dominant colour of the cover art -- see components/AdaptedMaterialScheme.qml.
+// dominant colour of the cover art -- see themes/genesis/island/AdaptedMaterialScheme.qml.
 // Doing that with Qt.tint at each call site does not work, because Qt.tint
 // composites and the derivation has to lerp, including through alpha, and
 // because `adaptToAccent` below has no Qt.* equivalent at all.

@@ -4,8 +4,8 @@ The second implementation of the theme interface. It exists so that the claims
 about the seam are checkable, and it is deliberately ugly so that nobody ever
 mistakes it for a desktop.
 
-Every component here is a flat rectangle in a colour nobody would choose --
-magenta rows, cyan chips, a lime switch, a red one when it is off. No glass, no
+Everything here is a flat rectangle in a colour nobody would choose, magenta and
+cyan for the most part. No glass, no
 rounding, no animation: `theme.json` sets `cardRadius`, `animDuration` and
 `recolorDuration` to zero, and the corners are square.
 
@@ -26,9 +26,6 @@ rounding, no animation: `theme.json` sets `cardRadius`, `animDuration` and
   neutral. `tests/shell-load.sh` starts the shell once per theme, and this one
   says which of its surfaces drew -- so a run that meant to be the probe and
   quietly fell back to genesis is a run with nothing in it.
-- **That an empty implementation is legitimate.** `components/CornerWedge.qml`
-  here is the one the rule was written about, and it now has a caller.
-
 ## WHERE IT LIVES, AND WHY NOT IN `themes/`
 
 `modules/Themes.qml` can only load a theme out of
@@ -49,8 +46,8 @@ should keep meaning something.
 
 ## WHAT IT COVERS
 
-- **All 20 files the host loads by path**: the eight surfaces `shell.qml`
-  builds a `ThemeSurface` for, and the twelve components with a facade.
+- **All 12 files the host loads by path**: the eight surfaces `shell.qml`
+  builds a `ThemeSurface` for, and the four pieces in `components/`.
   `tests/theme-interface.py` derives that list from the host's own call sites
   and fails naming whatever is missing, so this list cannot silently fall
   behind the interface.
@@ -59,12 +56,6 @@ should keep meaning something.
   says which file draws which kind, and here that is `Strip.qml` for all of them,
   the kind and the label on a magenta strip. It is the least a theme can do and
   still show every page, and nothing on it can be used.
-- **An empty implementation with a caller.** `components/CornerWedge.qml` is
-  `Item { required property CornerWedge row }` and nothing else, and
-  `ScreenCorners.qml` still builds the four `ScreenCorner` windows so that the
-  facade is really loaded. Without those four windows the empty file would be a
-  file nothing reaches, which is the state the whole fixture exists to get out
-  of.
 - **`keptInScope`.** `bar/Bar.qml` reads `BatteryAlerts` through
   `import qs.modules.bar`. That module's only importer is a theme, and this
   theme is deliberately not on `shell.qml`'s import list -- so if
@@ -103,10 +94,10 @@ should keep meaning something.
   deferred: it would leave a themed shell over a terminal wearing something
   else, and Theme.qml says so at the place the switch for it used to be.
 
-- **The rules.** The seven in `themes/genesis/components/README.md`, kept where
+- **The rules.** The ones in `themes/genesis/components/README.md`, kept where
   keeping them costs a line: the typed `row`, the hoists out of anything that
   would be a delegate, `implicitHeight` and never a width that could loop, no
-  mirrored `label`/`title`/`glyph`, no write to `row`, `Theme` and `Icons` from
+  write to `row`, `Theme` and `Icons` from
   `import qs` and nothing else, `opacity: root.enabled ? 1 : 0.4` against this
   item's own `enabled`, and the behavioural promises that only a theme file can
   keep -- no `MouseArea` at all in `ScrollBar`, and a click on a notification

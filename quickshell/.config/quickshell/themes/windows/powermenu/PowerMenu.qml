@@ -48,7 +48,7 @@ PanelWindow {
     //
     // HERE AND NOT IN Fluent.qml, on purpose. This is the only surface in the
     // theme that draws a menu presenter; the moment a second one does -- and
-    // components/MenuRow.qml is the one that would -- these three move up and
+    // widgets/MenuRow.qml is the one that would -- these three move up and
     // the two files read the same numbers. Putting them there first would be
     // publishing an interface nobody is on the other end of yet.
     readonly property int itemInsetH: 4

@@ -2,7 +2,7 @@
 // asked to put in it.
 //
 // THE FACADE HERE IS A PanelWindow AND NOT AN Item, which is the one place the
-// ToggleRow shape does not describe. The window, the layer surface, the input
+// usual shape does not describe. The window, the layer surface, the input
 // mask and the screen-edge clamp are the facade's; this file is the rectangle
 // inside it. The facade takes its width and height from this item's implicit
 // size, so nothing in here may be derived from root.width or root.height --

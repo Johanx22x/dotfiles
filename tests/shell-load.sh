@@ -410,7 +410,7 @@ scan_log() {
     fi
 }
 
-# How many of the probe's seven surfaces have said they drew. genesis prints
+# How many of the probe's surfaces have said they drew. genesis prints
 # nothing at all, so this is also how a run says WHICH theme it drew.
 marks() { grep -c 'theme-probe drew ' "$1" 2>/dev/null || true; }
 

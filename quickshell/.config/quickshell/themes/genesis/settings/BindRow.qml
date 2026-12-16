@@ -2,9 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs
-import qs.components
 import qs.modules.settings.model as Model
 import qs.themes.genesis.settings
+import "../widgets"
 
 Item {
     id: root
@@ -35,7 +35,7 @@ Item {
                     required property string modelData
 
                     role: "key"
-                    name: cap.modelData
+                    label: cap.modelData
                     filled: cap.index === root.row.keys.length - 1
                     padding: KeyGutter.padding
                     labelFont: KeyGutter.font

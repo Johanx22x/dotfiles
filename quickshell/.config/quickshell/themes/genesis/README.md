@@ -63,14 +63,16 @@ the relative form is what makes this directory copyable:
 
 ```sh
 cd quickshell/.config/quickshell/themes
-cp -r genesis tokyo             # a whole second theme, nothing to rename inside it
+cp -r genesis tokyo             # a whole second theme
 $EDITOR tokyo/manifest.json     # "name" and "title"
+sed -i 's/qs.themes.genesis/qs.themes.tokyo/' tokyo/settings/*.qml
 cd -; ./install.sh apply symlinks   # link the new directory into ~/.config
 ```
 
 Then set `theme` to `tokyo` -- in the settings window, or in `config.json` --
 and the shell draws the copy. Spell your own name in here and the copy draws the
-original's island instead.
+original's island instead. The `sed` is for the two singletons in `settings/`,
+which QML only finds through the module.
 
 **The last command is not optional and it is the one that is easy to miss**, so
 it has a section of its own further down: [Where the shell looks for
@@ -78,14 +80,12 @@ it](#where-the-shell-looks-for-it).
 
 ## WHAT IS DELIBERATELY NOT IN HERE
 
-**`components/` USED TO BE THE FIRST ENTRY HERE**, on the argument that buttons,
-rows, scrollbars, the popout and the focus grab are shared and stay shared, and
-that giving a theme its own copy was a decision for its own change rather than a
-side effect of the move. That change came: twenty of them are drawn in here now,
-each one facing a host facade of the same name, and `components/README.md` in
-this directory is where the split is argued and where the ones that did NOT
-cross are named. The half that never moved is still the half that argument was
-about -- the objects with nothing to draw, the windows, the grabs.
+**What the shared pieces do.** The theme draws its own buttons, sliders and menus, in
+`widgets/`, and there is no list of them anybody has to keep to. What stays in the core
+is how they behave, with nothing drawn: holding a button to repeat, what a drag on a
+slider comes to, walking into a submenu. Four things are still drawn in two halves,
+because their behaviour is a window or a pointer area -- the popout, the scrollbar, the
+tooltip and the notification card -- and `components/README.md` is about those.
 
 **What the settings say.** A page in `modules/settings/pages/` is a list of what can
 be changed, made of the types in `modules/settings/model/`, and none of those has a
@@ -211,8 +211,8 @@ with a surface of its own has no way to offer one. `modules/Surfaces.qml` will
 already take an extra member through `register()`; nothing hands it one.
 
 **A theme is only watched if `shell.qml` names it.** Quickshell watches the
-files it reached by following imports out of `shell.qml`, so the nine import
-lines there are what make an edit in here reload the shell. A theme that is
+files it reached by following imports out of `shell.qml`, so the import lines
+there are what make an edit in here reload the shell. A theme that is
 linked into `~/.config/quickshell/themes` but not on that list still *runs* --
 it is loaded by URL and `Config.theme` is all it needs -- but nothing watches
 it, so editing it needs `qs kill && qs -d --no-duplicate` until its directories
@@ -231,15 +231,6 @@ it plus a warning while this one is. `tests/shell-load.sh` loads the whole tree
 in CI, and it is worth knowing where its floor is -- it asserts on
 `ReferenceError`, `TypeError`, `Unable to assign` and `is not a type`, none of
 which a bare syntax error in a theme file produces.
-
-**Fourteen of the shared components still have no theme half.** This paragraph
-read "there is no facade in front of `components/`" and that is over: twenty of
-them are drawn in here, each facing a facade, listed and argued in
-`components/README.md` next door. What is left of the limit is the remainder --
-a theme draws those fourteen exactly as the shell wrote them and cannot replace
-them. Only `MenuView.qml` says in its own header why it did not cross; the
-other thirteen never raised the question, and that silence is not a decision in
-either direction.
 
 **One thing used to sit on the wrong side, and this is what is left of the
 entry that said so.** `notifications/Notifications.qml` owned

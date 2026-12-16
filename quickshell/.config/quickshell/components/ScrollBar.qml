@@ -70,9 +70,8 @@
 // THE SEAM RUNS THE OTHER WAY ROUND HERE, AND THAT IS THE WHOLE DESIGN
 // ---------------------------------------------------------------------------
 //
-// Every other split in components/ hands the theme the drawing AND whatever
-// input goes with it: themes/genesis/components/VolumeSlider.qml owns its own
-// MouseArea and reports back where along its own rail the pointer landed,
+// A slider is all the theme's, the input included: themes/genesis/widgets/VolumeSlider.qml
+// owns its own MouseArea and reports back where along its own rail the pointer landed,
 // because the inset that widens a thin rail into a fair target is a fact about
 // how THAT theme drew the rail.
 //
@@ -195,7 +194,7 @@ Item {
 
     // The shortest track this theme's thumb can live in, which is the floor it
     // wants under a proportional thumb. Read off the Loader rather than
-    // `Loader.item` for the reason ToggleRow's header gives: `Loader.item` is
+    // `Loader.item` because `Loader.item` is
     // declared QObject and every read through it costs a [missing-property]
     // that tests/qml-lint.sh gates on.
     readonly property real thumbFloor: drawing.implicitHeight
@@ -324,15 +323,7 @@ Item {
         }
     }
 
-    // Identical to ToggleRow's loader, and deliberately not factored out: see
-    // themes/genesis/components/README.md on why the sixteen lines are copied
-    // into each facade rather than shared through a base type.
-    //
-    // DECLARED AFTER THE MouseArea AND THAT IS NOT AN ACCIDENT: later siblings
-    // are above, so the target is above the drawing rather than under it. It
-    // makes no difference today -- the theme puts no input handler in the pill
-    // and rule 7 of that README is where it is told not to -- and it is the
-    // order that survives one that does.
+    // The same in all four pieces. See themes/genesis/components/README.md.
     Loader {
         id: drawing
 
@@ -352,6 +343,5 @@ Item {
         Component.onCompleted: drawing.build()
         onDrawingUrlChanged: drawing.build()
 
-        // See ToggleRow for why there is no status handler here either.
     }
 }

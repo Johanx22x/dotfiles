@@ -4,7 +4,7 @@
 
 import QtQuick
 import qs
-import qs.components
+import "../widgets"
 
 Chip {
     id: root

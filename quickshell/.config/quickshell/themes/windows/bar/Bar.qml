@@ -276,15 +276,9 @@ PanelWindow {
     Component {
         id: trayItemMenu
 
-        // A tray icon's own context menu, rendered by the host's MenuView --
-        // which draws genesis's menu rows, and that is ACCEPTED for now: see
-        // "Tray context menus stay genesis's" in this theme's README, and the
-        // long note in components/MenuView.qml on why that file has no theme
-        // half to restyle.
-        //
-        // The GROUND is this theme's, though, and it cannot be skipped: the
+        // A tray icon's own context menu. The ground has to be drawn here: the
         // windows Popout deliberately paints no panel of its own (see
-        // themes/windows/components/Popout.qml), so a bare MenuView here
+        // themes/windows/components/Popout.qml), so a bare TrayMenu here
         // would print menu rows straight onto the wallpaper -- the exact bug
         // the hidden-icons flyout shipped with once. Same material as every
         // other flyout: acrylic over surface, the overlay radius, one pixel
@@ -302,7 +296,7 @@ PanelWindow {
                 border.color: Theme.outlineVariant
             }
 
-            MenuView {
+            TrayMenu {
                 id: menuView
 
                 x: Fluent.quickPadding

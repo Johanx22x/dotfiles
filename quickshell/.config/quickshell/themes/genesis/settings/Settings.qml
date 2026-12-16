@@ -13,6 +13,7 @@ import QtQuick
 import qs
 import qs.components
 import qs.modules.settings
+import "../widgets"
 
 FloatingWindow {
     id: root

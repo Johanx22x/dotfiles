@@ -28,15 +28,13 @@ import QtQuick
 import qs
 // Tooltip in the declaration below is components/Tooltip.qml -- the facade --
 // and not this file, even though a QML document implicitly imports its own
-// directory. The explicit import wins; see the note in ToggleRow.qml.
+// directory. The explicit import wins.
 import qs.components
 
 Rectangle {
     id: root
 
-    // The facade, handed in by its Loader as an initial property. See the note
-    // in this directory's ToggleRow.qml on why it is `required` and why it is
-    // typed rather than `var`.
+    // The core's half. See rule 1 in README.md in this directory.
     required property Tooltip row
 
     implicitWidth: Math.min(label.implicitWidth + Theme.groupPadding * 2, root.row.maxWidth)

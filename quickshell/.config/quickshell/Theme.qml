@@ -540,7 +540,7 @@ Singleton {
 
     // ---------------- Screen edge ----------------
     // The rounded corners of the display itself, see
-    // components/ScreenCorner.qml. Black rather than a palette role: it
+    // themes/genesis/widgets/ScreenCorner.qml. Black rather than a palette role: it
     // stands in for the panel bezel, and a bezel does not change colour with
     // the wallpaper.
     readonly property int screenCornerRadius: root.token("screenCornerRadius", 10)

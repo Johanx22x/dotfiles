@@ -2,8 +2,8 @@ pragma Singleton
 
 // WINDOWS' OWN NUMBERS, IN ONE PLACE, AND ONLY THE ONES THE SCHEME CANNOT CARRY.
 //
-// Twenty-nine components and seven surfaces need the same forty constants, and
-// forty constants copied twenty-nine times is thirty-six chances to type 4
+// Every file in this theme needs the same forty constants, and copying them into each
+// is that many chances to type 4
 // where Windows says 8. This file is the single authority for them.
 //
 // WHAT IS NOT IN HERE, AND WHY IT IS NOT. No colour. Windows' dark ramp is
@@ -59,8 +59,8 @@ pragma Singleton
 //
 // The relative import works when a file is loaded as a TYPE FROM A MODULE, and
 // does not when the same file is loaded BY URL. Every theme file is loaded by
-// URL: ThemeSurface calls setSource on the seven surfaces, and each of the
-// twenty-nine facades calls setSource on its component. So the one path that
+// URL: ThemeSurface calls setSource on the surfaces, and each piece in the
+// core's components/ calls it on the theme's half. So the one path that
 // works is the one no theme file is ever on.
 //
 // The failure has no error attached to it. `Fluent` still resolves --
@@ -533,8 +533,7 @@ QtObject {
     // OURS, ALL OF IT. Windows has no level meter: the volume mixer draws a
     // moving fill inside the slider's own track and nothing else in the shell
     // shows a signal level at all. So the ticks are a design decision, and the
-    // one thing they are answering to is components/LevelMeter.qml's promise
-    // that this must not read as a second slider under the first one.
+    // one thing they are answering to is that it must not read as a second slider under the first one.
     //
     // A three-pixel tick on a five-pixel pitch is the coarsest spacing that
     // still moves smoothly at speech rates on a 120px meter -- about forty

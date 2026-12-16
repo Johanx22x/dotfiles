@@ -8,13 +8,18 @@ There was a rule 3, against a theme naming a property `label`, `title` or `glyph
 the settings search used to walk what was on screen and would find the row twice. It
 reads the settings model now, where a theme has nothing to add.
 
+THE CORE DRAWS NOTHING, which is the sentence the rest hangs from. No file outside a
+    theme may build an item that puts something on screen. The core has two windows of
+    its own, both transparent: the popout's and the one that catches clicks.
+
 RULE 4 -- a theme reads `row`, it never writes to it.
     A theme that assigns to `row.checked` has taken a decision the call site
     owns, and the two disagree from then on. Where a theme must change
     something the facade gives it a function.
 
 RULE 7 -- the components whose contract is an ABSENCE must keep it.
-    `InfoRow` and `Reading` are readings. A facade cannot require an absence --
+    `InfoRow` and `Reading` are readings, and the area that takes a press on a
+    `ScrollBar` is the core's. Nothing can require an absence --
     there is no signal to leave unconnected and no property to leave unread --
     so it is kept in the theme or it is not kept at all. It also happens to be
     what the control does: in CommunityToolkit's SettingsCard.cs the pointer
@@ -29,10 +34,9 @@ it. The first version of this audit did exactly that and called four clean
 files dirty.
 
 WHAT THIS DOES NOT CHECK. Rule 7 is a behaviour promise and only the absences
-are mechanically checkable. That the whole row is the target for `ToggleRow`,
-or that a click on `NotificationCard` means dismiss() rather than expire(), is
-not expressible here -- the second is partly covered by grepping for expire(),
-which this does, and the first is not covered at all.
+are mechanically checkable. That a click on `NotificationCard` means dismiss() rather than expire(), is
+not expressible here. It is partly covered by grepping for expire(), which this
+does.
 """
 
 from __future__ import annotations
@@ -49,8 +53,14 @@ REPO = Path(__file__).resolve().parent.parent
 # justify line by line is a list that grows until it means nothing.
 NO_INPUT = {
     "InfoRow.qml": "a reading; rule 7, and SettingsCard does the same",
-    "Reading.qml": "a reading; the same promise one directory up",
+    "Reading.qml": "a reading; the same promise",
+    "ScrollBar.qml": "the core's MouseArea is wider than the pill on purpose",
 }
+
+# Items that put something on screen. An Item, a Loader or a MouseArea does not.
+DRAWS = re.compile(r"\b(Rectangle|Text|TextEdit|TextInput|Image|AnimatedImage|"
+                   r"IconImage|BorderImage|Canvas|Shape|ClippingRectangle|"
+                   r"MultiEffect|VideoOutput|Gradient)\s*\{")
 
 HANDLERS = ("MouseArea", "TapHandler", "HoverHandler", "DragHandler",
             "PointHandler", "cursorShape")
@@ -121,6 +131,25 @@ def main() -> int:
                       "one that means closed", file=sys.stderr)
                 failures += 1
 
+    # The other side of the seam.
+    core = 0
+    listing = subprocess.run(
+        ["git", "ls-files", "--", "quickshell/*.qml"],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout.splitlines()
+    for line in listing:
+        if "/themes/" in line:
+            continue
+        core += 1
+        found = sorted({m.group(1) for m in DRAWS.finditer(code(REPO / line))})
+        if found:
+            fail(f"{line} draws {', '.join(found)} -- that is a theme's to do")
+            failures += 1
+    if core < 50:
+        fail(f"found {core} file(s) of the core -- far below the tree this is "
+             "written against")
+        return 1
+
     # The floor every other check here has: an assertion over an empty set is
     # not an assertion. A theme whose files moved out from under the sweep would
     # pass in exactly the way a correct one does.
@@ -131,7 +160,8 @@ def main() -> int:
 
     if failures == 0:
         note(f"{len(themes)} theme(s), {swept} file(s): rules 4 and 7's "
-             f"absences all kept ({checked_absences} absence(s) checked)")
+             f"absences all kept ({checked_absences} absence(s) checked), and "
+             f"none of the core's {core} files draws anything")
 
     return 1 if failures else 0
 

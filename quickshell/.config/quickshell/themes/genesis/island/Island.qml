@@ -25,7 +25,7 @@
 // pixels tall. The cover art is drawn behind the whole capsule, cropped and
 // blurred, under a measured scrim; the spectrum runs across it as one
 // continuous filled wave; and the title, the artist and the transport sit on
-// top of that. Every colour comes from components/AdaptedMaterialScheme.qml,
+// top of that. Every colour comes from AdaptedMaterialScheme.qml,
 // fed by a ColorQuantizer reading the same remembered cover the panel reads:
 // the capsule takes colLayer0, the title colOnLayer0, the artist colSubtext,
 // the wave colPrimary, and the play button is a filled disc that is a rounded

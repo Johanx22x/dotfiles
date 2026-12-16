@@ -28,11 +28,8 @@
 // what keeps the sheet from listing ten identical rows for SUPER + 1 through
 // SUPER + 0.
 //
-// THE CHIPS ARE NOT DRAWN HERE. components/BindRow.qml is the facade and the
-// theme's own components/BindRow.qml draws it; this file only measures the
-// gutter they have to fit in and hands over the numbers that measurement was
-// made with. Same for the scroll bar. See the note at keyGutter for why those
-// numbers cross the seam rather than being chosen on the far side of it.
+// THE KEYS ARE DRAWN BY BindRow.qml. This file measures the gutter they have to fit
+// in and hands over the numbers that measurement was made with.
 
 pragma ComponentBehavior: Bound
 
@@ -40,7 +37,7 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 import qs
-// ScrollList, which the sections sit in, and the ScrollBar and BindRow facades.
+// ScrollList, which the sections sit in, and the ScrollBar.
 import qs.components
 import qs.modules.cheatsheet
 // The theme's own singleton, by MODULE and never `import ".."`. See Fluent.qml.

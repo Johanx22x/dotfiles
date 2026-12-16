@@ -10,11 +10,9 @@
 // things stack reads inverted, and a rail drawn darker than its panel is the
 // first place that shows.
 //
-// This is NOT the VolumeSlider facade. That one is a component the host asks
-// every theme for, with a contract about `moveTo` and a wheel return value.
-// This is a private part of the Quick Settings panel, drawn to the shape the
-// photograph shows -- which has a trailing control the facade knows nothing
-// about.
+// This is not the VolumeSlider in widgets/. It is a private part of the Quick
+// Settings panel, drawn to the shape the photograph shows, which has a trailing
+// control.
 
 import QtQuick
 import qs

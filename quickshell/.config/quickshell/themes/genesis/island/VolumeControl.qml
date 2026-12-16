@@ -30,7 +30,7 @@
 import Quickshell.Services.Pipewire
 import QtQuick
 import qs
-import qs.components
+import "../widgets"
 
 Item {
     id: root
@@ -152,10 +152,8 @@ Item {
 
     // ---------------- The slider ----------------
     //
-    // components/VolumeSlider.qml, the one every volume in this shell is
-    // dragged with -- including the four on the sound page. It grew two
-    // colour properties for this caller and nothing else changed; the aiming,
-    // the wheel and the handle that swells under the pointer are all its own.
+    // The one every volume in this theme is dragged with, the four on the sound page
+    // included.
     VolumeSlider {
         anchors.left: muteButton.right
         anchors.leftMargin: 14

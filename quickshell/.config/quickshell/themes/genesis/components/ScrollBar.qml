@@ -15,7 +15,7 @@
 // directory because breaking it would look like an improvement. Four pixels is
 // a mean thing to ask anyone to hit, so the obvious thing for a theme to do is
 // wrap the pill in a MouseArea with a comfortable margin -- which is exactly
-// what VolumeSlider.qml in this directory does, six pixels of it, and is right
+// what ../widgets/VolumeSlider.qml does, six pixels of it, and is right
 // there.
 //
 // It is wrong here. The facade already widens the target, by three pixels on

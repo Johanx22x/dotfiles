@@ -1,11 +1,11 @@
 // The four rounded corners of one monitor.
 //
 // Grouped here so shell.qml instantiates one thing per screen instead of
-// four. Each corner is its own layer surface -- see components/ScreenCorner.qml
+// four. Each corner is its own layer surface -- see widgets/ScreenCorner.qml
 // for why the shape is a carved wedge and why it takes no input.
 
 import QtQuick
-import qs.components
+import "widgets"
 
 Item {
     id: root

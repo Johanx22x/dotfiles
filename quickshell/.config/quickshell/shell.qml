@@ -121,6 +121,7 @@ import qs.themes.genesis.notifications
 import qs.themes.genesis.powermenu
 import qs.themes.genesis.settings
 import qs.themes.genesis.wallpaper
+import qs.themes.genesis.widgets
 import qs.themes.windows
 import qs.themes.windows.bar
 import qs.themes.windows.cheatsheet
@@ -130,6 +131,7 @@ import qs.themes.windows.notifications
 import qs.themes.windows.powermenu
 import qs.themes.windows.settings
 import qs.themes.windows.wallpaper
+import qs.themes.windows.widgets
 //qmllint enable unused-imports
 
 ShellRoot {
