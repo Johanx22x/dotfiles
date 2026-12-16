@@ -98,6 +98,36 @@ Singleton {
         return root.entries.filter(e => e.name.toLowerCase().includes(q) || e.id.includes(q));
     }
 
+    // Puts a clipboard history entry back on the clipboard. `preview` is
+    // cliphist's one-line description of it.
+    //
+    // THE TYPE IS NAMED, because left alone wl-copy guesses it from the content
+    // and offers nothing else. "070707" is the magic number of a cpio archive
+    // and a single letter is an octet-stream, so picking either one left a
+    // clipboard that no text field would paste. Text is text whatever it looks
+    // like; only HTML that a browser copied as HTML stays HTML.
+    //
+    // THROUGH A FILE, so an entry that has since left the store leaves the
+    // clipboard alone instead of emptying it.
+    function restoreClipboard(id: string, preview: string): void {
+        const binary = preview.match(/^\[\[ binary data .* (png|jpe?g|webp|bmp|gif) /);
+
+        let type = "text/plain";
+        if (binary !== null)
+            type = `image/${binary[1].replace("jpg", "jpeg")}`;
+        else if (preview.startsWith("[[ binary data "))
+            type = "";      // neither text nor an image we know: let it guess
+        else if (preview.startsWith("<meta http-equiv=\"content-type\""))
+            type = "text/html";
+
+        Quickshell.execDetached(["sh", "-c", `
+            entry=$(mktemp) || exit 1
+            trap 'rm -f "$entry"' EXIT
+            cliphist decode "$1" > "$entry" && [ -s "$entry" ] || exit 1
+            wl-copy \${2:+--type "$2"} < "$entry"
+        `, "restore-clipboard", id, type]);
+    }
+
     // Runs a command that has no picker behind it.
     function run(id: string): void {
         switch (id) {

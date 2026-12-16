@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Select a region of the screen and copy it, or open it in the annotation editor.
+#
+#   desktop-screenshot copy        region to the clipboard, nothing on disk
+#   desktop-screenshot annotate    region into satty
+#
+# WHY NOT `hyprshot -m region`, which is what both binds used to run. Every one
+# of these was reproduced against hyprshot 1.3.0:
+#
+#   CANCELLING OVERWROTE THE CLIPBOARD. It assigns with `local geometry=$(...)`,
+#   which discards slurp's exit status, so Escape went on to run grim with an
+#   empty geometry and wl-copy with empty input. The clipboard ended up holding
+#   a zero-byte image/png, under a notification saying the image was copied.
+#   With --raw the same nothing was piped into satty, which refused to open.
+#
+#   NOTHING STOPPED A SECOND ONE. Five presses were five selectors stacked on
+#   top of each other, and five of those empty captures on the way out.
+#
+#   THE FREEZE WAS A GUESS. It started hyprpicker, slept 0.2 s and hoped. Any
+#   slower and the frozen image landed on top of the selector.
+set -euo pipefail
+
+BIN_DIR="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=../lib/desktop-lib.sh
+. "$BIN_DIR/../lib/desktop-lib.sh"
+
+MODE="${1:-}"
+case "$MODE" in
+    copy|annotate) ;;
+    *) echo "usage: $SELF copy|annotate" >&2; exit 2 ;;
+esac
+
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
+
+# ONE SELECTION AT A TIME, and a press while one is up does nothing. Silently:
+# the selector is on screen, which already says everything there is to say.
+#
+# Every child below is started with 9>&-. wl-copy stays alive serving the
+# clipboard, and an inherited descriptor would hold the lock for as long as it
+# does -- one screenshot, and then never another.
+exec 9>"$RUNTIME/$SELF.lock"
+flock -n 9 || exit 0
+
+SHOT="$(mktemp "$RUNTIME/$SELF.XXXXXX.png")"
+FREEZER=""
+
+# By PID. `pkill hyprpicker` would also close a colour picker the user opened.
+unfreeze() {
+    [[ -n $FREEZER ]] || return 0
+    kill "$FREEZER" 2>/dev/null || true
+    wait "$FREEZER" 2>/dev/null || true
+    FREEZER=""
+}
+trap 'unfreeze; rm -f "$SHOT"' EXIT
+
+# Both compositors answer these two in JSON, in different shapes. Recursing for
+# the namespace is what lets one filter read either.
+frozen_outputs() {
+    case "$FLAVOR" in
+        niri)     niri msg -j layers ;;
+        hyprland) hyprctl layers -j ;;
+    esac 2>/dev/null | jq '[.. | objects | select(.namespace? == "hyprpicker")] | length' 2>/dev/null || echo 0
+}
+
+all_outputs() {
+    case "$FLAVOR" in
+        niri)     niri msg -j outputs | jq '[.[] | select(.logical != null)] | length' ;;
+        hyprland) hyprctl monitors -j | jq length ;;
+    esac 2>/dev/null || echo 1
+}
+
+# Hold the picture still while the region is being drawn, or menus and tooltips
+# are gone before they can be framed.
+#
+# WAITS FOR THE FREEZE TO BE ON EVERY OUTPUT, because layers stack in the order
+# they appear and the selector has to come second.
+#
+# AND GOES ON WITHOUT ONE IF THERE IS NONE TO BE HAD. hyprpicker 0.4.8 needs
+# ext-image-copy-capture-v1, which niri 26.04 does not have (merged upstream in
+# niri #4554, after that release), so there it exits at once. A screenshot of a
+# moving screen is better than no screenshot.
+freeze() {
+    command -v hyprpicker >/dev/null 2>&1 || return 0
+    FLAVOR="$("$BIN_DIR/compositor")"
+    [[ $FLAVOR != unknown ]] || return 0
+
+    local before wanted deadline
+    before="$(frozen_outputs)"
+    wanted=$(( before + $(all_outputs) ))
+
+    hyprpicker --render-inactive --no-zoom >/dev/null 2>&1 9>&- &
+    FREEZER=$!
+
+    deadline=$(( ${EPOCHREALTIME/[.,]/} + 1500000 ))
+    while (( ${EPOCHREALTIME/[.,]/} < deadline )); do
+        kill -0 "$FREEZER" 2>/dev/null || break
+        (( $(frozen_outputs) >= wanted )) && return 0
+        sleep 0.01
+    done
+
+    # Dead, or too late to be trusted underneath the selector.
+    unfreeze
+}
+
+copy_shot() {
+    wl-copy --type image/png < "$SHOT" 9>&-
+}
+
+freeze
+
+# stdin closed: slurp reads a list of boxes from it and would wait for one.
+if ! GEOMETRY="$(slurp -d </dev/null 2>&1 9>&-)"; then
+    # slurp exits 1 for Escape and for a real failure alike; the words are the
+    # only thing that tells them apart.
+    [[ $GEOMETRY == *"selection cancelled"* ]] && exit 0
+    die "could not select a region: ${GEOMETRY:-slurp said nothing}"
+fi
+
+[[ $GEOMETRY =~ ^-?[0-9]+,-?[0-9]+\ ([0-9]+)x([0-9]+)$ ]] ||
+    die "slurp answered something that is not a region: $GEOMETRY"
+
+# A click that never became a drag is a change of mind, not a 1x1 screenshot.
+(( BASH_REMATCH[1] > 3 || BASH_REMATCH[2] > 3 )) || exit 0
+
+# Into a file and not a pipe, so that nothing touches the clipboard until there
+# is an image to put there.
+if ! grim -g "$GEOMETRY" "$SHOT" 9>&- || [[ ! -s $SHOT ]]; then
+    die "grim could not capture $GEOMETRY"
+fi
+
+# The screen is free again: from here on another screenshot is welcome, and the
+# editor can stay open for as long as it likes.
+unfreeze
+exec 9>&-
+
+if [[ $MODE == copy ]]; then
+    copy_shot || die "the image was captured but could not be copied"
+    notify-send --app-name=Screenshot --expire-time=3000 \
+        --hint="string:x-dunst-stack-tag:$SELF" \
+        "Screenshot" "Image copied to the clipboard" 2>/dev/null || true
+    exit 0
+fi
+
+PICTURES="${XDG_PICTURES_DIR:-$HOME/Pictures}"
+mkdir -p "$PICTURES"
+
+# satty expands the strftime pattern itself.
+if ! satty --filename "$SHOT" --copy-command wl-copy --early-exit \
+        --output-filename "$PICTURES/satty-%Y%m%d-%H%M%S.png"; then
+    # The moment is gone and cannot be captured again, so it is not thrown away
+    # along with the editor.
+    copy_shot || die "satty failed, and the image could not be copied either"
+    warn "satty failed; the image is on the clipboard instead"
+fi

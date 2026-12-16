@@ -74,7 +74,11 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      # FROM GHCR AND NOT DOCKER HUB, both here and in the installer job. It is
+      # the same official image, published daily by Arch. On 2026-12-16 the
+      # runners could not authenticate to Docker Hub for at least ten minutes,
+      # and every check failed without one of them having run.
+      image: ghcr.io/archlinux/archlinux:base-devel
       # labwc ships with `cap_sys_nice=ep` on its binary since 0.20.3-2, and
       # the kernel refuses to exec a file whose file capabilities exceed the
       # bounding set -- which in a default container lacks CAP_SYS_NICE. The
@@ -178,6 +182,10 @@ jobs:
       - name: Keybinds are the same under both compositors
         if: ${{ !cancelled() }}
         run: tests/bind-parity.py
+
+      - name: A screenshot never costs the clipboard
+        if: ${{ !cancelled() }}
+        run: tests/screenshot.sh
 
       - name: Both compositors accept their configuration
         if: ${{ !cancelled() }}
@@ -522,7 +530,7 @@ jobs:
   # for.
   installer:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/archlinux/archlinux:base-devel
 
     # The failure mode of a menu waiting for a key that will never come is a
     # hang, not an error. tests/installer-menus.sh puts a timeout around each

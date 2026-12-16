@@ -736,20 +736,19 @@ binds {
     Mod+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="Workspaces: previous existing workspace" { focus-workspace-up; }
 
     // ---- Capture (parity, two of them rerouted) -------------------------
-    // hyprshot survives here: it is a wrapper over grim and slurp, both of
-    // which speak the generic protocols niri implements. -z freezes the image
-    // while you select, without which dropdowns and tooltips vanish as you drag
-    // -- it needs hyprpicker, which is also generic and also works.
-    Mod+S hotkey-overlay-title="Capture: region to the clipboard" { spawn "hyprshot" "-m" "region" "-z" "--clipboard-only"; }
-    Mod+Shift+S hotkey-overlay-title="Capture: region, then annotate it" { spawn "sh" "-c" "hyprshot -m region -z --raw | satty --filename - --copy-command wl-copy --early-exit --output-filename $HOME/Pictures/satty-%Y%m%d-%H%M%S.png"; }
+    // repeat=false on all four. niri repeats a held bind by default, 25 times a
+    // second here, so leaning on the key took a pile of screenshots.
+    //
+    // The region ones go through a script shared with hyprland.lua, which owns
+    // the freeze, the cancelling and the one-at-a-time rule.
+    Mod+S repeat=false hotkey-overlay-title="Capture: region to the clipboard" { spawn "desktop-screenshot" "copy"; }
+    Mod+Shift+S repeat=false hotkey-overlay-title="Capture: region, then annotate it" { spawn "desktop-screenshot" "annotate"; }
 
-    // These two do NOT go through hyprshot, and they are the only capture binds
-    // that changed hands. `hyprshot -m window` and `-m output` ask hyprctl for
-    // the geometry, which is exactly the part that has no meaning here, so they
-    // would fail rather than degrade. niri has both built in and needs no
-    // helper: the file lands in screenshot-path above.
-    Mod+Ctrl+S hotkey-overlay-title="Capture: the focused window to a file" { screenshot-window; }
-    Mod+Alt+S hotkey-overlay-title="Capture: the whole monitor to a file" { screenshot-screen; }
+    // These two are niri's own. Hyprland uses `hyprshot -m window` and
+    // `-m output` for them, which ask hyprctl for the geometry and so cannot
+    // work here. The file lands in screenshot-path above.
+    Mod+Ctrl+S repeat=false hotkey-overlay-title="Capture: the focused window to a file" { screenshot-window; }
+    Mod+Alt+S repeat=false hotkey-overlay-title="Capture: the whole monitor to a file" { screenshot-screen; }
 
     // Instant replay. ALT + Z with no SUPER, because it is pressed in the
     // middle of whatever was worth keeping -- and that is also the caveat: it

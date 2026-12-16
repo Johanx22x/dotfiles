@@ -808,29 +808,22 @@ hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("qs ipc call wallpaper toggle
 -- the pill on the bar saying US while you typed in Spanish.
 hl.bind(mainMod .. " + K", hl.dsp.exec_cmd("desktop-tweak layout next"), { description = "Input: next keyboard layout" })
 
--- Screenshots: hyprshot (a wrapper over grim/slurp that also asks hyprctl
--- for window and monitor geometry) plus satty for annotating. The whole
--- SUPER+S family is for this; the magic special workspace moved to SUPER+M
--- to free it up.
+-- Screenshots. The whole SUPER+S family is for this; the magic special
+-- workspace moved to SUPER+M to free it up.
 --
--- -z freezes the image while you select the region. Without it you cannot
--- capture dropdown menus or tooltips: they vanish as soon as you move the
--- mouse to drag the selection. Requires hyprpicker.
---
--- Plain SUPER+S only copies to the clipboard and never touches disk, which
--- is the common case (paste into the browser or Discord). The variants that
--- do write a file go to ~/Pictures via XDG_PICTURES_DIR.
--- satty expands strftime patterns in the output name, so no shell $(date)
--- is needed and there is nothing to escape.
-local sattyPipe = "satty --filename - --copy-command wl-copy --early-exit"
-    .. " --output-filename " .. os.getenv("HOME") .. "/Pictures/satty-%Y%m%d-%H%M%S.png"
-
-hl.bind(mainMod .. " + S",         hl.dsp.exec_cmd("hyprshot -m region -z --clipboard-only"), { description = "Capture: region to the clipboard" })
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("hyprshot -m region -z --raw | " .. sattyPipe), { description = "Capture: region, then annotate it" })
+-- The two region ones go through a script shared with niri's config, which owns
+-- the freeze, the cancelling and the one-at-a-time rule. Plain SUPER+S only
+-- copies to the clipboard and never touches disk, which is the common case
+-- (paste into the browser or Discord). The variants that do write a file go to
+-- ~/Pictures.
+hl.bind(mainMod .. " + S",         hl.dsp.exec_cmd("desktop-screenshot copy"), { description = "Capture: region to the clipboard" })
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("desktop-screenshot annotate"), { description = "Capture: region, then annotate it" })
+-- hyprshot does the other two, because it knows how to ask hyprctl for window
+-- and monitor geometry.
 -- hyprshot modes combine: plain "window" and "output" open a picker to click
 -- the window or the monitor, which is pointless here. Adding "active" makes
 -- them take the focused window or the monitor under the pointer directly,
--- with no interaction. That is also why they do not carry -z.
+-- with no interaction.
 hl.bind(mainMod .. " + CTRL + S",  hl.dsp.exec_cmd("hyprshot -m window -m active"), { description = "Capture: the focused window to a file" })
 hl.bind(mainMod .. " + ALT + S",   hl.dsp.exec_cmd("hyprshot -m output -m active"), { description = "Capture: the whole monitor to a file" })
 

@@ -21,6 +21,7 @@ import Quickshell.Io
 import QtQuick
 import qs
 import qs.components
+import qs.modules.launcher
 import qs.themes.windows
 
 Item {
@@ -65,12 +66,30 @@ Item {
         root.selected = (root.selected + delta + root.count) % root.count;
     }
 
+    // Where the pointer last was, in this item's coordinates. Negative until
+    // it has been seen at all.
+    property point pointer: Qt.point(-1, -1)
+
+    // THE POINTER SELECTS WHEN IT MOVES, not when a row arrives under it. The
+    // list opens under a pointer that is standing still, and the arrow keys
+    // scroll rows past it; both count as "entered", and taking the selection
+    // from them meant Enter copied some older entry nobody had chosen.
+    function hover(area: MouseArea, index: int): void {
+        const at = area.mapToItem(root, area.mouseX, area.mouseY);
+        const moved = root.pointer.x >= 0
+            && (Math.abs(at.x - root.pointer.x) >= 1 || Math.abs(at.y - root.pointer.y) >= 1);
+
+        root.pointer = Qt.point(at.x, at.y);
+        if (moved)
+            root.selected = index;
+    }
+
     function activate(): void {
         const entry = root.entries[root.selected];
         if (!entry)
             return;
 
-        Quickshell.execDetached(["sh", "-c", `cliphist decode ${entry.id} | wl-copy`]);
+        Commands.restoreClipboard(entry.id, entry.preview);
         root.picked();
     }
 
@@ -174,10 +193,10 @@ Item {
             height: Fluent.clipboardCardHeight
             radius: Fluent.controlRadius
 
-            // Selected and hovered are the same fill, which is the rule the
-            // rest of this theme follows; the accent bar is what carries
-            // selection.
-            color: card.ListView.isCurrentItem || cardPointer.containsMouse
+            // Only the selected one is filled. Moving the pointer selects, so a
+            // hover fill could only mark a card under a pointer that has not
+            // moved, and that is not the one Enter would pick.
+            color: card.ListView.isCurrentItem
                 ? Theme.surfaceContainerHigh
                 : Theme.surfaceContainer
 
@@ -221,7 +240,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
 
-                onEntered: root.selected = card.index
+                onPositionChanged: root.hover(cardPointer, card.index)
                 onClicked: {
                     root.selected = card.index;
                     root.activate();
