@@ -9,8 +9,8 @@
         --mature                                 keep Mature/Questionable items
         --page N                                 default 1
         --json                                   one JSON object, for the shell
-    wallpaper-workshop login USER                log steamcmd in, once
-    wallpaper-workshop get ID [--set]            download it into the collection
+    wallpaper-workshop login [USER]              log steamcmd in, once
+    wallpaper-workshop get ID [--set] [--json]   download it into the collection
     wallpaper-workshop list [--json]             what has been downloaded
     wallpaper-workshop remove ID                 delete it again
 
@@ -48,8 +48,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -196,6 +199,7 @@ def normalise(item):
         "tags": tag_names(item),
         "url": ITEM_URL + item_id,
         "downloaded": (CONTENT / item_id / "project.json").is_file(),
+        "path": "",
     }
 
 
@@ -222,6 +226,15 @@ def cmd_search(args):
         if not item.get("publishedfileid") or str(item["publishedfileid"]) == "0":
             continue
         results.append(normalise(item))
+
+    # Where a downloaded one is in the collection, so the shell can set it
+    # without downloading it again.
+    if any(r["downloaded"] for r in results):
+        folder = collection()
+        for r in results:
+            links = links_to(r["id"], folder) if r["downloaded"] else []
+            r["path"] = str(links[0]) if links else ""
+            r["downloaded"] = bool(links)
 
     if args.json:
         json.dump({"page": args.page, "pages": pages, "total": total,
@@ -294,36 +307,159 @@ def links_to(item_id, folder):
             if p.is_symlink() and p.stem.endswith(f"-{item_id}")]
 
 
+def saved_user():
+    return USER_FILE.read_text().strip() if USER_FILE.is_file() else ""
+
+
 def cmd_login(args):
+    user = args.user or saved_user()
+    if not user:
+        die("which Steam account? wallpaper-workshop login STEAM_ACCOUNT_NAME")
     STATE.mkdir(parents=True, exist_ok=True)
-    print(f"steamcmd will ask for the password and the Steam Guard code of {args.user}.")
-    if subprocess.run([steamcmd(), "+login", args.user, "+quit"]).returncode != 0:
+    print(f"steamcmd will ask for the password and the Steam Guard code of {user}.")
+    if subprocess.run([steamcmd(), "+login", user, "+quit"]).returncode != 0:
         die("steamcmd did not log in")
-    USER_FILE.write_text(args.user + "\n")
-    print(f"logged in as {args.user}; `wallpaper-workshop get ID` uses that session from now on")
+    USER_FILE.write_text(user + "\n")
+    print(f"logged in as {user}; downloads use that session from now on")
+
+
+class Report:
+    """What `get` says while it works: sentences, or JSON lines for the shell.
+
+    The JSON events, one object per line, all with "id":
+      {"event": "start", "title", "size"}       size in bytes, 0 if unknown
+      {"event": "progress", "received", "size"}
+      {"event": "done", "path"}                 the link in the collection
+      {"event": "error", "reason", "message"}   reason: auth, unsupported, failed
+      {"event": "cancelled"}
+    """
+
+    def __init__(self, item_id, as_json):
+        self.id = item_id
+        self.json = as_json
+        self.last = -1
+
+    def emit(self, event, **fields):
+        if self.json:
+            print(json.dumps({"event": event, "id": self.id, **fields}, ensure_ascii=False), flush=True)
+
+    def say(self, text):
+        if not self.json:
+            print(text, flush=True)
+
+    def progress(self, received, size):
+        if self.json:
+            if received != self.last:
+                self.last = received
+                self.emit("progress", received=received, size=size)
+        elif size and sys.stdout.isatty():
+            print(f"\r{min(100, received * 100 // size):3d}%  {received / 2**20:.0f} of {size / 2**20:.0f} MiB",
+                  end="", flush=True)
+
+    def fail(self, reason, message):
+        if self.json:
+            self.emit("error", reason=reason, message=message)
+            sys.exit(1)
+        if sys.stdout.isatty():
+            print()
+        die(message)
+
+
+def item_details(item_id):
+    """Title and size from the keyless details API, or empty ones."""
+    data = urllib.parse.urlencode({"itemcount": "1", "publishedfileids[0]": item_id}).encode()
+    request = urllib.request.Request(
+        "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/",
+        data=data, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            item = json.loads(response.read())["response"]["publishedfiledetails"][0]
+        return item.get("title", ""), int(item.get("file_size") or 0)
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return "", 0
+
+
+def folder_size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
 
 
 def cmd_get(args):
+    report = Report(args.id, args.json)
     if not ID.fullmatch(args.id):
-        die(f"{args.id!r} is not a Workshop item id")
-    if not USER_FILE.is_file():
-        die("log steamcmd in first: wallpaper-workshop login STEAM_ACCOUNT_NAME")
-    user = USER_FILE.read_text().strip()
+        report.fail("failed", f"{args.id!r} is not a Workshop item id")
+    user = saved_user()
+    if not user:
+        report.fail("auth", "log steamcmd in first: wallpaper-workshop login STEAM_ACCOUNT_NAME")
+    binary = steamcmd()
     folder = collection()
     DATA.mkdir(parents=True, exist_ok=True)
 
-    print(f"downloading {args.id} with steamcmd...", flush=True)
-    command = [steamcmd(), "+force_install_dir", str(DATA), "+login", user,
+    title, size = item_details(args.id)
+    report.emit("start", title=title, size=size)
+    report.say(f"downloading {title or args.id} with steamcmd...")
+
+    # steamcmd says nothing while it downloads. It writes into this folder and
+    # moves the result to content/ at the end, so the folder's size against
+    # the size Steam gave is the progress.
+    staging = DATA / "steamapps" / "workshop" / "downloads" / APP_ID / args.id
+    command = [binary, "+force_install_dir", str(DATA), "+login", user,
                "+workshop_download_item", APP_ID, args.id, "validate", "+quit"]
+    # Its own process group: /usr/bin/steamcmd is a shell script that starts
+    # the real binary, and a signal to the script alone leaves the binary
+    # downloading. The group is what gets stopped.
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               stdin=subprocess.DEVNULL, text=True, errors="replace")
+                               stdin=subprocess.DEVNULL, text=True, errors="replace",
+                               start_new_session=True)
+
+    def stop_steamcmd(how):
+        try:
+            os.killpg(process.pid, how)
+        except ProcessLookupError:
+            pass
+
+    # CANCELLING IS A SIGTERM, which is what the shell sends when it stops the
+    # process. steamcmd is stopped with it and the half-downloaded folder goes,
+    # so the next try starts clean instead of from a file steamcmd may reject.
+    def cancel(signum, frame):
+        stop_steamcmd(signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            stop_steamcmd(signal.SIGKILL)
+        time.sleep(0.5)  # the binary may still be closing its files
+        shutil.rmtree(staging, ignore_errors=True)
+        report.emit("cancelled")
+        report.say("\ncancelled")
+        os._exit(130)
+
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(0.5):
+            if staging.is_dir():
+                report.progress(folder_size(staging), size)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+
     where = None
     auth_failed = False
     errors = []
     for line in process.stdout:
         line = line.strip()
-        if "Cached credentials not found" in line or "Login Failure" in line \
-                or "password" in line.lower() and "invalid" in line.lower():
+        lowered = line.lower()
+        if "cached credentials not found" in lowered or "login failure" in lowered \
+                or ("password" in lowered and "invalid" in lowered):
             auth_failed = True
         if line.startswith("ERROR"):
             errors.append(line)
@@ -331,33 +467,45 @@ def cmd_get(args):
         if found:
             where = Path(found.group(1))
     process.wait()
+    stop.set()
+    watcher.join()
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     if auth_failed:
-        die(f"steamcmd's session for {user} has expired: run `wallpaper-workshop login {user}` again")
+        report.fail("auth", f"steamcmd's session for {user} has expired: run `wallpaper-workshop login` again")
     if where is None:
         where = CONTENT / args.id  # the layout +force_install_dir produces
     if not (where / "project.json").is_file():
-        die(errors[-1] if errors else f"steamcmd did not download {args.id} (exit {process.returncode})")
+        report.fail("failed", errors[-1] if errors
+                    else f"steamcmd did not download {args.id} (exit {process.returncode})")
+    report.progress(size or folder_size(where), size)
 
     project = read_project(where) or {}
     video, reason = video_of(where, project)
     if video is None:
         shutil.rmtree(where, ignore_errors=True)
-        die(f"{args.id} was not added: {reason}")
+        report.fail("unsupported", f"{args.id} was not added: {reason}")
 
     workshop = folder / "workshop"
     workshop.mkdir(exist_ok=True)
     for old in links_to(args.id, folder):
         old.unlink()
-    link = workshop / f"{slug(project.get('title', ''))}-{args.id}{video.suffix.lower()}"
+    link = workshop / f"{slug(project.get('title', '') or title)}-{args.id}{video.suffix.lower()}"
     link.symlink_to(video)
-    print(f"added {link}")
+    if not args.json and sys.stdout.isatty():
+        print()
+    report.say(f"added {link}")
 
     # The carousel shows a still for every video; building this one now
     # instead of the first time the carousel opens. Only new files are made.
     subprocess.run(["wallpaper-switch", "thumbs"], stdout=subprocess.DEVNULL)
+    status = 0
     if args.set:
-        sys.exit(subprocess.run(["wallpaper-switch", "set", str(link)]).returncode)
+        status = subprocess.run(["wallpaper-switch", "set", str(link)],
+                                stdout=subprocess.DEVNULL if args.json else None).returncode
+    report.emit("done", path=str(link))
+    sys.exit(status)
 
 
 def downloaded():
@@ -424,12 +572,13 @@ def main():
     s.set_defaults(func=cmd_search)
 
     lg = sub.add_parser("login", help="log steamcmd in, once")
-    lg.add_argument("user", help="Steam account name")
+    lg.add_argument("user", nargs="?", help="Steam account name (default: the last one)")
     lg.set_defaults(func=cmd_login)
 
     g = sub.add_parser("get", help="download an item into the collection")
     g.add_argument("id")
     g.add_argument("--set", action="store_true", help="and make it the wallpaper")
+    g.add_argument("--json", action="store_true", help="report as JSON lines, for the shell")
     g.set_defaults(func=cmd_get)
 
     ls = sub.add_parser("list", help="what has been downloaded")
