@@ -1014,6 +1014,19 @@ window-rule {
     variable-refresh-rate true
 }
 
+// HoYoPlay, the Genshin launcher, is not a game, though its app-id matches the
+// rule above. The window that rule broke is the tray icon's context menu: Wine
+// draws it as a window of the program (183x90, fixed size), and opened
+// fullscreen it covered the whole monitor with two lines of text in a corner.
+// Its title is the program's, the same as the launcher's own window, and niri
+// has nothing else to tell them apart by -- so both float, which suits a
+// fixed-size launcher as well. Must come AFTER the games rule to win.
+window-rule {
+    match app-id=r#"^steam_app_.*$"# title=r#"^HoYoPlay$"#
+    open-fullscreen false
+    open-floating true
+}
+
 // Big Picture: fullscreen, on the main monitor. Which monitor that is comes
 // from main-monitor.kdl; the match here is repeated there.
 window-rule {

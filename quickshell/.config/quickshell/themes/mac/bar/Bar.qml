@@ -196,8 +196,12 @@ PanelWindow {
                             item.activate();
                             return;
                         }
-                        if (!item.hasMenu)
+                        // No D-Bus menu: the item may draw its own (Wine's do).
+                        if (!item.hasMenu) {
+                            const at = trayButton.mapToGlobal(mouse.x, mouse.y);
+                            TrayItems.openOwnMenu(item, at.x, at.y);
                             return;
+                        }
                         root.trayHandle = item.menu;
                         panes.toggleAt(trayButton.mapToItem(null, trayButton.width / 2, 0).x, trayMenu);
                     }
