@@ -1,5 +1,6 @@
 # The fonts a THEME asks for and the desktop itself never does. Today that is
-# the two Microsoft faces the Windows 11 theme is drawn with.
+# the two Microsoft faces the Windows 11 theme is drawn with, and Inter, which the
+# mac theme is.
 #
 # NOTHING IN THIS REPOSITORY MAY DEPEND ON THIS GROUP, and that is the whole
 # reason it is on this side of the line rather than beside the Noto and Nerd
@@ -14,10 +15,11 @@
 # than failing: without ttf-segoe-ui-variable the Windows theme renders in
 # whatever sans-serif fontconfig hands over, and without ttf-segoe-fluent-icons
 # the codepoints its themes/windows/icons.json names have no glyph and draw as
-# the replacement box. Both are ugly and neither stops the shell, which is why
+# the replacement box. Without inter-font the mac theme only changes its widths.
+# All of it is ugly and neither stops the shell, which is why
 # this is a group somebody ticks and not a dependency somebody satisfies.
 #
-# THEY ARE PROPRIETARY MICROSOFT FONTS AND THEY ARE NOT REDISTRIBUTED HERE.
+# THE SEGOE ONES ARE PROPRIETARY MICROSOFT FONTS AND THEY ARE NOT REDISTRIBUTED HERE.
 # Neither PKGBUILD ships a font file: each one downloads the face from
 # Microsoft at build time, from the Windows design downloads page. The licence
 # they arrive under is Microsoft's own, and what it grants is use in developing
@@ -28,5 +30,6 @@
 # The installer ticks a group as one box, and can be opened to pick packages
 # out of it one at a time.
 
+inter-font
 ttf-segoe-fluent-icons
 ttf-segoe-ui-variable

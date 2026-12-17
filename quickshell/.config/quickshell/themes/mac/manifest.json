@@ -1,0 +1,60 @@
+{
+    "name": "mac",
+    "title": "Mac",
+    "interface": 2,
+    "palette": {
+        "source": "scheme"
+    },
+    "font": {
+        "source": "theme",
+        "family": "Inter"
+    },
+    "bar": {
+        "widgets": [
+            "logo",
+            "activeWindow",
+            "island",
+            "tray",
+            "keyboardLayout",
+            "clock"
+        ]
+    },
+    "surfaces": ["dock", "desktop", "lock"],
+    "options": [
+        {
+            "key": "bar", "group": "Glass", "label": "Menu bar", "default": "glass",
+            "choices": [
+                { "value": "glass", "label": "Glass" },
+                { "value": "clear", "label": "Transparent" }
+            ]
+        },
+        { "key": "frost", "group": "Glass", "label": "Frosted panels", "hint": "Off, panels are one solid colour", "default": true },
+        { "key": "tiles", "group": "Icons", "label": "Same shape for every app icon", "default": true },
+        { "key": "dockSize", "group": "Dock", "label": "Size", "default": 54, "from": 34, "to": 84, "step": 2, "suffix": " px" },
+        { "key": "dockZoom", "group": "Dock", "label": "Magnification", "default": 175, "from": 100, "to": 220, "step": 5, "suffix": "%" },
+        { "key": "dockHides", "group": "Dock", "label": "Hide until the pointer reaches the edge", "default": false },
+        { "key": "dockBounces", "group": "Dock", "label": "Bounce while an app opens", "default": true },
+        {
+            "key": "widgets", "group": "Widgets", "label": "Style", "default": "glass",
+            "choices": [
+                { "value": "glass", "label": "Glass" },
+                { "value": "solid", "label": "Solid" },
+                { "value": "bare", "label": "No box" }
+            ]
+        },
+        { "key": "widgetSize", "group": "Widgets", "label": "Size", "hint": "The side of a small one", "default": 128, "from": 112, "to": 168, "step": 8, "suffix": " px" },
+        { "key": "lockSong", "group": "Lock screen", "label": "Show the song and its controls", "default": true },
+        { "key": "lockCount", "group": "Lock screen", "label": "Show how many notifications", "hint": "Never what they say", "default": true }
+    ],
+    "actions": {
+        "launcher": {},
+        "clipboard": {},
+        "powermenu": {},
+        "cheatsheet": {},
+        "wallpaper": {},
+        "lock": {},
+        "dashboard": { "title": "Shell: control centre" },
+        "notifications": { "title": "Shell: notification centre" },
+        "edit-widgets": { "title": "Shell: edit the widgets", "key": [] }
+    }
+}
