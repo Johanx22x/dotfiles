@@ -1,0 +1,22 @@
+{
+    "barHeight": 34,
+    "barPadding": 10,
+    "itemSpacing": 8,
+    "groupSpacing": 12,
+    "groupPadding": 8,
+    "cardRadius": 12,
+    "notificationWidth": 350,
+    "notificationGap": 10,
+    "notificationPadding": 14,
+    "notificationRadius": 18,
+    "notificationIconSize": 40,
+    "popoutMinWidth": 336,
+    "railWidth": 212,
+    "railPadding": 10,
+    "fontWeight": 500,
+    "imageSize": 22,
+    "screenCornerRadius": 0,
+    "surfaceAlpha": 66,
+    "animDuration": 220,
+    "recolorDuration": 300
+}

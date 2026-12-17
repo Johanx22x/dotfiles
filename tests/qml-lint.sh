@@ -478,6 +478,14 @@ declare -A BASELINE=(
     [windows:unresolved-type]=0
     [windows:redundant-optional-chaining]=1
 
+    # --- mac: 17 warnings ---------------------------------------------------
+    #
+    # EIGHT PanelWindows, the six every theme has and the dock and the desktop.
+    [mac:uncreatable-type]=8
+    # Every one is a read through something the linter only knows as a QObject: the
+    # item of a Loader or of a Repeater, a model of Quickshell's, and `margins`.
+    [mac:missing-property]=9
+
     # --- theme-probe: 8 warnings --------------------------------------------
     #
     # ALL EIGHT ARE "PanelWindow is not creatable", one per surface, which is the

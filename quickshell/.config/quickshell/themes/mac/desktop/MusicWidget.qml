@@ -1,0 +1,60 @@
+import QtQuick
+import qs
+import "../components"
+
+// What is playing. With nothing on, it says so instead of leaving a hole.
+Widget {
+    id: root
+
+    readonly property bool on: Track.active !== null && Track.title !== ""
+    readonly property bool small: root.size === "S"
+
+    margin: root.small ? 0 : 14
+
+    Cover {
+        id: cover
+
+        width: root.small ? parent.width : parent.height
+        height: parent.height
+        radius: root.small ? 22 : 13
+
+        Rectangle {
+            anchors.fill: parent
+            visible: root.small
+            gradient: Gradient {
+                GradientStop { position: 0.3; color: "transparent" }
+                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.82) }
+            }
+        }
+    }
+
+    Column {
+        visible: root.small
+        x: 12
+        width: parent.width - 24
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 10
+        spacing: 4
+
+        Label { width: parent.width; text: root.on ? Track.title : "Not playing"; size: 13; font.weight: Font.DemiBold }
+        MusicKeys { visible: root.on; side: 28 }
+    }
+
+    Item {
+        visible: !root.small
+        anchors.left: cover.right
+        anchors.leftMargin: 14
+        anchors.right: parent.right
+        height: parent.height
+
+        Label { id: title; width: parent.width; text: root.on ? Track.title : "Not playing"; size: 15; font.weight: Font.DemiBold }
+        Label { anchors.top: title.bottom; width: parent.width; text: root.on ? Track.performer : ""; size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+        SongLine {
+            anchors.bottom: keys.top
+            anchors.bottomMargin: 9
+            width: parent.width
+            visible: root.on && (Track.active?.lengthSupported ?? false)
+        }
+        MusicKeys { id: keys; visible: root.on; anchors.bottom: parent.bottom; side: 30 }
+    }
+}
