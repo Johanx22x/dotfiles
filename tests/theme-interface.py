@@ -376,6 +376,11 @@ for theme in themes:
             good = isinstance(default, int) and all(
                 isinstance(option.get(n), int) for n in ("from", "to", "step")) \
                 and option["from"] <= default <= option["to"]
+        # An option that moves a token starts where theme.json has it, or choosing
+        # nothing would already change the theme.
+        token = option.get("token")
+        if token and json.loads((theme / "theme.json").read_text()).get(token) != default:
+            fail(f"{where}/{MANIFEST}", f"option {key!r} stands for {token!r} and theme.json has another number")
         if not good:
             fail(f"{where}/{MANIFEST}", f"option {key!r} has a default it does not allow")
 

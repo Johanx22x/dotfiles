@@ -61,8 +61,13 @@ Singleton {
     }
 
     function toplevels(id: string): var {
-        return root.windows.filter(window => root.idOf(window.appId ?? "") === id)
-            .flatMap(window => window.toplevels ?? []);
+        // Built by hand: what a filter gives back from a list of QML's has no flatMap.
+        const out = [];
+        for (const window of root.windows) {
+            if (root.idOf(window.appId ?? "") === id)
+                out.push(...(window.toplevels ?? []));
+        }
+        return out;
     }
 
     // ---------------- Opening and closing -----------------------------------

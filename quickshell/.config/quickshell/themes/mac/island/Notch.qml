@@ -170,8 +170,9 @@ Item {
     })
     readonly property bool tall: root.sizes[root.state_][1] > 40
 
-    width: Math.max(root.sizes[root.state_][0], root.state_ === "message" ? (content.item?.implicitWidth ?? 0) + 28 : 0)
-    height: root.sizes[root.state_][1]
+    width: Mac.barScale * Math.max(root.sizes[root.state_][0],
+        root.state_ === "message" ? (content.item?.implicitWidth ?? 0) + 28 : 0)
+    height: Mac.barScale * root.sizes[root.state_][1]
 
     Behavior on width {
         NumberAnimation { duration: 420; easing.type: Easing.Bezier; easing.bezierCurve: Mac.spring }
@@ -185,8 +186,8 @@ Item {
     Shape {
         id: shape
 
-        readonly property real flare: 10
-        property real round: root.tall ? 26 : 16
+        readonly property real flare: 10 * Mac.barScale
+        property real round: (root.tall ? 26 : 16) * Mac.barScale
         readonly property real w: root.width
         readonly property real h: root.height
 
@@ -214,37 +215,47 @@ Item {
 
     // ---------------- What is in it ---------------------------------------
 
-    Loader {
-        id: content
+    // Drawn at the sizes above and grown as a whole.
+    Item {
+        id: stage
 
-        anchors.fill: parent
-        anchors.leftMargin: root.state_ === "song" ? 12 : 14
-        anchors.rightMargin: root.state_ === "song" ? 18 : 14
-        active: root.active
-        clip: true
+        width: root.width / Mac.barScale
+        height: root.height / Mac.barScale
+        scale: Mac.barScale
+        transformOrigin: Item.TopLeft
 
-        sourceComponent: {
-            switch (root.state_) {
-            case "music":     return music;
-            case "recording": return recording;
-            case "sharing":   return sharing;
-            case "timer":     return timer;
-            case "two":       return two;
-            case "level":     return level;
-            case "headset":   return headset;
-            case "message":   return message;
-            case "hot":       return hot;
-            case "song":      return song;
+        Loader {
+            id: content
+
+            anchors.fill: parent
+            anchors.leftMargin: root.state_ === "song" ? 12 : 14
+            anchors.rightMargin: root.state_ === "song" ? 18 : 14
+            active: root.active
+            clip: true
+
+            sourceComponent: {
+                switch (root.state_) {
+                case "music":     return music;
+                case "recording": return recording;
+                case "sharing":   return sharing;
+                case "timer":     return timer;
+                case "two":       return two;
+                case "level":     return level;
+                case "headset":   return headset;
+                case "message":   return message;
+                case "hot":       return hot;
+                case "song":      return song;
+                }
+                return null;
             }
-            return null;
-        }
-        onLoaded: arrive.restart()
+            onLoaded: arrive.restart()
 
-        ParallelAnimation {
-            id: arrive
+            ParallelAnimation {
+                id: arrive
 
-            NumberAnimation { target: content; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
-            NumberAnimation { target: content; property: "scale"; from: 0.94; to: 1; duration: 300; easing.type: Easing.OutCubic }
+                NumberAnimation { target: content; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
+                NumberAnimation { target: content; property: "scale"; from: 0.94; to: 1; duration: 300; easing.type: Easing.OutCubic }
+            }
         }
     }
 

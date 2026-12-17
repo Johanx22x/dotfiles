@@ -46,7 +46,7 @@ PanelWindow {
 
     screen: modelData
     color: "transparent"
-    implicitHeight: Theme.barHeight + 60
+    implicitHeight: Math.ceil(94 * Mac.barScale)
     exclusiveZone: Theme.barHeight
 
     WlrLayershell.namespace: "quickshell-bar"
@@ -144,8 +144,8 @@ PanelWindow {
             onClicked: panes.toggleAt(leftRow.x + app.x + 168, appMenu)
 
             Label {
-                height: Theme.barHeight - 8
-                width: Math.min(implicitWidth, Math.max(60, root.sideRoom - logo.width - workspaces.width - 40))
+                height: 26
+                width: Math.min(implicitWidth, Math.max(60, (root.sideRoom - logo.width - workspaces.width - 40) / Mac.barScale))
                 text: app.name
                 font.weight: Font.Bold
             }
@@ -172,8 +172,12 @@ PanelWindow {
         Row {
             id: tray
 
+            height: parent.height
+            spacing: 1
+            // Counted and not measured: a hidden row measures nothing, so asking it
+            // for its width would have it decide on itself.
             visible: root.widget("tray") && trayIcons.count > 0
-                && rightRow.implicitWidth - (tray.visible ? 0 : tray.implicitWidth) < root.sideRoom + tray.implicitWidth
+                && trayIcons.count * (32 * Mac.barScale + 1) + fixed.implicitWidth < root.sideRoom
 
             Repeater {
                 id: trayIcons
@@ -185,7 +189,7 @@ PanelWindow {
 
                     required property SystemTrayItem modelData
 
-                    implicitWidth: 32
+                    implicitWidth: 32 * Mac.barScale
                     onClicked: mouse => {
                         const item = trayButton.modelData;
                         if (mouse.button !== Qt.RightButton && !item.onlyMenu) {
@@ -202,7 +206,8 @@ PanelWindow {
                         anchors.verticalCenter: parent?.verticalCenter
                         width: 17
                         height: 17
-                        sourceSize: Qt.size(34, 34)
+                        sourceSize: Qt.size(64, 64)
+                        mipmap: true
                         source: Icons.resolve(trayButton.modelData.icon)
                         opacity: trayButton.modelData.status === Status.Passive ? 0.5 : 1
                     }
@@ -210,104 +215,111 @@ PanelWindow {
             }
         }
 
-        BarButton {
-            visible: root.widget("battery") && Batteries.system !== null
+        Row {
+            id: fixed
 
-            Symbol {
-                anchors.verticalCenter: parent?.verticalCenter
-                name: "battery"
-                size: 17
-            }
-            Label {
-                height: Theme.barHeight - 8
-                text: `${Batteries.system?.charge ?? 0}%`
-                size: 13
-            }
-        }
+            height: parent.height
+            spacing: 1
 
-        BarButton {
-            visible: root.widget("keyboardLayout")
-            onClicked: Config.cycleKeyboardLayout()
+            BarButton {
+                visible: root.widget("battery") && Batteries.system !== null
 
-            Label {
-                height: Theme.barHeight - 8
-                text: Config.keyboardLayout.slice(0, 2).toUpperCase()
-                size: 13
-                font.weight: Font.DemiBold
-            }
-        }
-
-        BarButton {
-            open: Panels.isOn("dashboard", root.screenName) && MacState.page === "wifi"
-            onClicked: Connectivity.hasWifi ? MacState.openControls(root.screenName, "wifi")
-                : SettingsState.openPage("network")
-
-            Symbol {
-                anchors.verticalCenter: parent?.verticalCenter
-                name: Connectivity.wired ? "wired" : Connectivity.wifiOn ? "wifi" : "wifiOff"
-                size: 17
-                opacity: Connectivity.online ? 1 : 0.5
-            }
-        }
-
-        BarButton {
-            onClicked: LauncherState.toggle()
-
-            Symbol {
-                anchors.verticalCenter: parent?.verticalCenter
-                name: "search"
-                size: 16
-            }
-        }
-
-        BarButton {
-            id: controls
-
-            open: Panels.isOn("dashboard", root.screenName) && MacState.page !== "wifi"
-            onClicked: MacState.openControls(root.screenName, "main")
-
-            Symbol {
-                anchors.verticalCenter: parent?.verticalCenter
-                name: "controls"
-                size: 17
-            }
-
-            DropArea {
-                parent: controls
-                anchors.fill: parent
-                // A file held over the icon opens the shelf to take it.
-                onEntered: drag => {
-                    if (!drag.hasUrls)
-                        return;
-                    MacState.page = "shelf";
-                    Panels.openOn("dashboard", root.screenName);
+                Symbol {
+                    anchors.verticalCenter: parent?.verticalCenter
+                    name: "battery"
+                    size: 17
                 }
-                onDropped: drop => ShelfState.add(drop.urls)
+                Label {
+                    height: 26
+                    text: `${Batteries.system?.charge ?? 0}%`
+                    size: 13
+                }
             }
-        }
 
-        BarButton {
-            visible: root.widget("clock")
-            open: Panels.isOn("notifications", root.screenName)
-            onClicked: Panels.toggleOn("notifications", root.screenName)
+            BarButton {
+                visible: root.widget("keyboardLayout")
+                onClicked: Config.cycleKeyboardLayout()
 
-            Rectangle {
-                anchors.verticalCenter: parent?.verticalCenter
-                visible: NotificationState.unread > 0
-                width: 7
-                height: 7
-                radius: 3.5
-                color: Theme.primary
+                Label {
+                    height: 26
+                    text: Config.keyboardLayout.slice(0, 2).toUpperCase()
+                    size: 13
+                    font.weight: Font.DemiBold
+                }
             }
-            Label {
-                height: Theme.barHeight - 8
-                visible: Config.showDate
-                text: Qt.formatDate(Time.now, "ddd d MMM")
+
+            BarButton {
+                open: Panels.isOn("dashboard", root.screenName) && MacState.page === "wifi"
+                onClicked: Connectivity.hasWifi ? MacState.openControls(root.screenName, "wifi")
+                    : SettingsState.openPage("network")
+
+                Symbol {
+                    anchors.verticalCenter: parent?.verticalCenter
+                    name: Connectivity.wired ? "wired" : Connectivity.wifiOn ? "wifi" : "wifiOff"
+                    size: 17
+                    opacity: Connectivity.online ? 1 : 0.5
+                }
             }
-            Label {
-                height: Theme.barHeight - 8
-                text: Time.text
-                font.features: ({ tnum: 1 })
+
+            BarButton {
+                onClicked: LauncherState.toggle()
+
+                Symbol {
+                    anchors.verticalCenter: parent?.verticalCenter
+                    name: "search"
+                    size: 16
+                }
+            }
+
+            BarButton {
+                id: controls
+
+                open: Panels.isOn("dashboard", root.screenName) && MacState.page !== "wifi"
+                onClicked: MacState.openControls(root.screenName, "main")
+
+                Symbol {
+                    anchors.verticalCenter: parent?.verticalCenter
+                    name: "controls"
+                    size: 17
+                }
+
+                DropArea {
+                    parent: controls
+                    anchors.fill: parent
+                    // A file held over the icon opens the shelf to take it.
+                    onEntered: drag => {
+                        if (!drag.hasUrls)
+                            return;
+                        MacState.page = "shelf";
+                        Panels.openOn("dashboard", root.screenName);
+                    }
+                    onDropped: drop => ShelfState.add(drop.urls)
+                }
+            }
+
+            BarButton {
+                visible: root.widget("clock")
+                open: Panels.isOn("notifications", root.screenName)
+                onClicked: Panels.toggleOn("notifications", root.screenName)
+
+                Rectangle {
+                    anchors.verticalCenter: parent?.verticalCenter
+                    visible: NotificationState.unread > 0
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: Theme.primary
+                }
+                Label {
+                    height: 26
+                    visible: Config.showDate
+                    text: Qt.formatDate(Time.now, "ddd d MMM")
+                }
+                Label {
+                    height: 26
+                    text: Time.text
+                    font.features: ({ tnum: 1 })
+                }
             }
         }
 

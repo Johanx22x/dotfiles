@@ -208,7 +208,7 @@ Item {
         onClicked: mouse => {
             if (mouse.button === Qt.RightButton)
                 root.dock.openMenu(root);
-            else if (Math.hypot(mapToItem(null, mouse.x, mouse.y).x - from.x, 0) < 7)
+            else if (!root.dock.closeMenu() && Math.hypot(mapToItem(null, mouse.x, mouse.y).x - from.x, 0) < 7)
                 root.open();
         }
     }
