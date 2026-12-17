@@ -44,6 +44,16 @@
             ]
         },
         { "key": "widgetSize", "group": "Widgets", "label": "Size", "hint": "The side of a small one", "default": 128, "from": 112, "to": 168, "step": 8, "suffix": " px" },
+        {
+            "key": "carousel", "group": "Wallpaper", "label": "Carousel layout",
+            "hint": "Also under the gear at the top right of the carousel", "default": "slices",
+            "choices": [
+                { "value": "slices", "label": "Slices" },
+                { "value": "grid", "label": "Grid" },
+                { "value": "isometric", "label": "Isometric" },
+                { "value": "honeycomb", "label": "Honeycomb" }
+            ]
+        },
         { "key": "lockSong", "group": "Lock screen", "label": "Show the song and its controls", "default": true },
         { "key": "lockCount", "group": "Lock screen", "label": "Show how many notifications", "hint": "Never what they say", "default": true }
     ],

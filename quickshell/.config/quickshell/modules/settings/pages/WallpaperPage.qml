@@ -53,210 +53,22 @@ Page {
         target: WallpaperLibrary
 
         function onCurrentPathChanged(): void {
-            root.probeRotation();
+            WallpaperRotation.probe();
         }
     }
 
     // ---------------- Rotation ----------------
     //
-    // THE SWITCH IS A READING OF THE SETTING TOO. It shows what
-    // `wallpaper-interval show` says, not what was clicked: the click starts a
-    // process, the process finishes, and only then is the state re-read. A few
-    // milliseconds, invisible in use, and it means a call that did not work
-    // leaves the switch where it was instead of showing an "on" that nothing
-    // on the system agrees with.
-    property bool rotating: false
-
-    // A Date, or null when systemd has no next elapse for the unit.
-    property var nextChange: null
-
-    function probeRotation(): void {
-        modeProbe.running = true;
-        nextProbe.running = true;
-    }
-
-    // NO POLLING. The state is re-read when the page comes up, after the
-    // switch is flipped, and when the wallpaper actually changes -- the three
-    // moments it can have moved for a reason anyone is watching. A timer
-    // ticking in the background would be spawning processes for a window that
-    // is closed 99% of the time, which is the argument SessionInfo.qml makes
-    // about /proc/uptime.
+    // What it is, how to change it and when it next fires are all
+    // WallpaperRotation's, which the carousel's own settings read too. This
+    // page only asks it to look again.
     //
     // `onScreen` and not Component.onCompleted: every page is built when the
     // settings are first opened and kept alive, so the second fires for pages
     // nobody has looked at.
     onOnScreenChanged: {
         if (root.onScreen)
-            root.probeRotation();
-    }
-
-    // THIS SWITCH USED TO CALL `systemctl --user disable --now`, AND THAT
-    // DELETED THE UNIT FILE. Not the enablement symlink -- the unit.
-    //
-    // The reasoning it replaced was that an enablement is machine-local state,
-    // that dotfiles/systemd carries only the unit FILES, and that flipping it
-    // therefore "cannot make the repo and the machine disagree about a tracked
-    // file". Every clause of that is true and the conclusion is still wrong,
-    // because of where stow puts the file. It links it into
-    // ~/.config/systemd/user/, which is not merely a directory systemd reads:
-    // it is THE unit configuration directory, so the unit counts as linked --
-    //
-    //   $ systemctl --user is-enabled wallpaper-rotate.service
-    //   linked
-    //
-    // -- and `man systemctl` says of disable that it "removes all symlinks to
-    // the unit files backing the specified units from the unit configuration
-    // directory ... including manually created symlinks, and not just those
-    // actually created by enable or link". stow's symlink is a manually
-    // created symlink to a matching unit file, so disable took it with the
-    // enablement. The unit then reported not-found, this switch could never
-    // turn it back on, and `install.sh check` began listing the file as not
-    // linked. It happened three times in one day.
-    //
-    // SO NOTHING HERE TOUCHES UNIT STATE AT ALL NOW. Both directions go
-    // through `wallpaper-interval`, which owns the drop-in at
-    // ~/.config/systemd/user/wallpaper-rotate.timer.d/interval.conf and
-    // nothing else; the script's own header carries the systemd evidence. Off
-    // is a schedule the timer can never reach, on is an interval, and the
-    // enablement is left to whoever set it -- the installer's services-user
-    // unit -- exactly as it was before anyone clicked anything.
-    //
-    // IT STILL SURVIVES A REBOOT, and by a plainer route than before: the
-    // setting is a FILE. ~/.config/systemd/user/wallpaper-rotate.timer.d/
-    // interval.conf is read by systemd on every start of the user manager, so
-    // an off written today is still off after a reboot without anything having
-    // to remember it. That is strictly more durable than the old enablement
-    // symlink, which lived in the same place but could be removed by any
-    // `disable` of the unit, deliberate or otherwise.
-    //
-    // TURNING IT ON SENDS THE INTERVAL AND NOT A WORD LIKE "on", because
-    // `wallpaper-interval` has no `on`: setting an interval is what turns
-    // rotation on. Config.wallpaperInterval is the one the stepper is showing,
-    // read back out of the state file the script writes, so the value the row
-    // above has been displaying while greyed out is the value that takes
-    // effect.
-    function setRotation(on: bool): void {
-        switcher.command = ["wallpaper-interval",
-            on ? String(Config.wallpaperInterval) : "off"];
-        switcher.running = true;
-    }
-
-    Process {
-        id: switcher
-
-        // Whatever the script did or refused to do, the answer comes from
-        // asking it again rather than from assuming the call worked.
-        onExited: root.probeRotation()
-    }
-
-    // ASKING THE SCRIPT AND NOT systemd, and that is forced rather than
-    // preferred. `systemctl --user is-active wallpaper-rotate.timer` used to be
-    // the reading here, and under the drop-in scheme it answers `active` in
-    // BOTH states: an off timer is a healthy enabled timer whose next elapse is
-    // never, so it sits in SubState=elapsed and is-active still says active.
-    // The only thing that can tell the two apart is the drop-in, and
-    // `wallpaper-interval show` is the reader for it -- it prints `off`, or the
-    // interval in minutes.
-    //
-    // The trade-off being accepted: this now reports the SETTING rather than
-    // the running state, so a machine where the timer was never enabled shows
-    // the switch on while nothing rotates. That is the installer's question,
-    // `install.sh check` already asks it, and the alternative -- a switch that
-    // refuses to move because of something no text on this page mentions -- is
-    // the worse of the two.
-    Process {
-        id: modeProbe
-
-        command: ["wallpaper-interval", "show"]
-
-        stdout: StdioCollector {
-            onStreamFinished: root.rotating = text.trim() !== "off"
-        }
-    }
-
-    // WHEN THE NEXT CHANGE IS DUE, AND NOT HOW OFTEN IT HAPPENS. The interval
-    // lives in wallpaper-rotate.timer (OnActiveSec=5min, OnUnitActiveSec=30min)
-    // and repeating "every 30 minutes" here would be a second copy that goes
-    // stale the day the unit is edited -- in a window whose whole job is to
-    // tell you what is true. systemd already folds both timers and the
-    // accuracy window into one answer.
-    //
-    // --output=json rather than parsing the table: `next` comes back as
-    // microseconds since the epoch, so there is nothing to parse and nothing
-    // locale-dependent about it. The obvious alternative does not work --
-    // `show -p NextElapseUSecRealtime` is EMPTY for this unit, because a
-    // monotonic timer only fills NextElapseUSecMonotonic, which is measured
-    // from boot and would need /proc/uptime to become a time of day.
-    //
-    // Measured at ~4 ms, which is why it is here at all: anything that made
-    // opening the page wait would have been dropped instead.
-    Process {
-        id: nextProbe
-
-        command: ["systemctl", "--user", "list-timers", "--output=json",
-            "wallpaper-rotate.timer"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    // TWO SHAPES MEAN "NO NEXT CHANGE", not one. A timer that
-                    // is not running is not listed at all, so an empty array
-                    // is still possible; but an off timer under the drop-in
-                    // scheme IS listed, active, with `next` and `left` both
-                    // JSON null. Verified on a scratch copy of the unit:
-                    //
-                    //   [{"next":null,"left":null,"last":0,"passed":0, ...}]
-                    //
-                    // `null > 0` is false in JavaScript, so the same
-                    // comparison covers both without a second branch.
-                    const rows = JSON.parse(text || "[]");
-                    const next = rows.length > 0 ? rows[0].next : 0;
-                    root.nextChange = next > 0 ? new Date(next / 1000) : null;
-                } catch (e) {
-                    console.warn("WallpaperPage: could not read list-timers --", e.message);
-                    root.nextChange = null;
-                }
-            }
-        }
-    }
-
-    // ---------------- How often ----------------
-    //
-    // The values worth offering, in minutes. Not a range: see the note on the
-    // stepper that walks them.
-    readonly property var intervals: [5, 10, 15, 30, 45, 60, 90, 120, 180, 360, 720, 1440]
-
-    // THE NEAREST ONE, not an exact match. `wallpaper-interval` accepts any
-    // number of minutes between 5 and 10080, so a value typed into a terminal
-    // -- or left over from a version of this list that had different entries
-    // -- has no index of its own. Snapping to the closest keeps the stepper on
-    // a real position instead of collapsing to the first one.
-    readonly property int intervalIndex: {
-        let best = 0;
-        let distance = Infinity;
-
-        for (let i = 0; i < root.intervals.length; i++) {
-            const gap = Math.abs(root.intervals[i] - Config.wallpaperInterval);
-            if (gap < distance) {
-                distance = gap;
-                best = i;
-            }
-        }
-
-        return best;
-    }
-
-    // Minutes below an hour, hours above it, and a day at the top. "1440 min"
-    // is arithmetic somebody has to do; "1 day" is the thing they meant.
-    function intervalLabel(minutes: int): string {
-        if (minutes < 60)
-            return `${minutes} min`;
-        if (minutes === 1440)
-            return "1 day";
-
-        const hours = Math.floor(minutes / 60);
-        const rest = minutes % 60;
-        return rest === 0 ? `${hours} h` : `${hours} h ${rest}`;
+            WallpaperRotation.probe();
     }
 
     // ---------------- The folder ----------------
@@ -292,33 +104,29 @@ Page {
         ToggleRow {
             glyph: Icons.refresh
             label: "Change automatically"
-            checked: root.rotating
-            onToggled: value => root.setRotation(value)
+            checked: WallpaperRotation.rotating
+            onToggled: value => WallpaperRotation.setRotation(value)
         }
 
-        // A STEPPER OVER A LIST AND NOT OVER MINUTES. The useful intervals are
-        // not evenly spaced -- the difference between 5 and 10 minutes is a
-        // different desktop, the difference between 700 and 705 is nothing --
-        // so stepping in minutes would be a control you hold down for a
-        // minute and a half to get from half an hour to a day. The stepper
-        // walks the list; `display` is what the note in StepperRow.qml calls a
-        // value that is not read as a number.
+        // A STEPPER OVER A LIST AND NOT OVER MINUTES; WallpaperRotation says
+        // why the list is not evenly spaced. `display` is what the note in
+        // StepperRow.qml calls a value that is not read as a number.
         //
-        // Dimmed while rotation is off. The interval is still stored and still
+        // Dimmed while rotation is off. The interval is still stored and
         // applies the moment it goes back on, but a frequency for something
         // that is not happening is a number with nothing to be true about.
         StepperRow {
             glyph: Icons.clock
             label: "Change every"
-            enabled: root.rotating
+            enabled: WallpaperRotation.rotating
 
-            value: root.intervalIndex
+            value: WallpaperRotation.intervalIndex
             from: 0
-            to: root.intervals.length - 1
+            to: WallpaperRotation.intervals.length - 1
             step: 1
-            display: root.intervalLabel(root.intervals[root.intervalIndex])
+            display: WallpaperRotation.intervalText
 
-            onMoved: index => Config.setWallpaperInterval(root.intervals[index])
+            onMoved: index => Config.setWallpaperInterval(WallpaperRotation.intervals[index])
 
             hint: "Every change regenerates the whole palette with matugen — "
                 + "ten template renders and a reload in four applications — "
@@ -327,20 +135,7 @@ Page {
 
         Note {
             visible: text !== ""
-
-            // "around", because the unit asks for AccuracySec=30s: systemd is
-            // allowed to slide the moment to batch it with other timers, and a
-            // page that prints an exact minute is claiming a precision the
-            // timer explicitly gave up.
-            //
-            // The clock format follows the bar's. A settings window showing
-            // 22:33 while the bar shows 10:33 PM is two clocks on one desktop.
-            text: {
-                if (!root.rotating || !root.nextChange)
-                    return "";
-                const format = Config.use24Hour ? "HH:mm" : "h:mm AP";
-                return `Next change around ${Qt.formatDateTime(root.nextChange, format)}.`;
-            }
+            text: WallpaperRotation.nextText
         }
     }
 
