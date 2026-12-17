@@ -10,14 +10,13 @@ import QtQuick
 Process {
     id: root
 
-    // One element of ClipboardHistory.entries, and the picker's cacheDir.
+    // One element of ClipboardHistory.entries.
     required property var entry
-    required property string cacheDir
 
     property url source: ""
 
     running: root.entry.isImage
-    command: ["sh", "-c", `cliphist decode ${root.entry.id} > '${root.cacheDir}/${root.entry.id}'`]
+    command: ["sh", "-c", `cliphist decode ${root.entry.id} > '${ClipboardHistory.cacheDir}/${root.entry.id}'`]
 
-    onExited: root.source = `file://${root.cacheDir}/${root.entry.id}`
+    onExited: root.source = `file://${ClipboardHistory.cacheDir}/${root.entry.id}`
 }

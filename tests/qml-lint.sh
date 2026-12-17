@@ -370,8 +370,8 @@ declare -A BASELINE=(
     [shell:duplicate-property-binding]=0
 
     # --- genesis: 155 warnings ----------------------------------------------
-    [genesis:unqualified]=114
-    [genesis:missing-property]=24
+    [genesis:unqualified]=101
+    [genesis:missing-property]=20
     [genesis:unresolved-type]=0
     [genesis:uncreatable-type]=7
     [genesis:signal-handler-parameters]=0
@@ -457,16 +457,9 @@ declare -A BASELINE=(
     # a block does not help. That was MEASURED after the comment at the site
     # claimed it did: both forms produce the same two warnings at the same
     # line, because what cannot be resolved is `margins` itself.
-    [windows:unqualified]=45
+    [windows:unqualified]=37
 
-    # FOUR READS THROUGH THE PICKER LOADER, all of them launcher/Launcher.qml
-    # calling `move()` and `activate()` on a `Loader.item` typed QObject. The
-    # launcher hosts pickers of different types behind one loader -- the
-    # clipboard history today, whatever comes next tomorrow -- so the item
-    # genuinely has no single type to declare, and the facade for it is the
-    # pair of functions every picker promises. Typing it would mean naming one
-    # picker in the surface that is supposed to host any of them.
-    [windows:missing-property]=9
+    [windows:missing-property]=5
 
     # ONE Quickshell C++ TYPE AND ONE PanelWindow SCOPE. The type is
     # `QList<NotificationAction*>` read off a live notification in

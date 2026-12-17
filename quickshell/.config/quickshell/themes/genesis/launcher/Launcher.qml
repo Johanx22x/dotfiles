@@ -48,20 +48,6 @@ PanelWindow {
     // draws that you can act on.
     readonly property int searchHeight: 42
 
-    property string query: ""
-    property int selected: 0
-
-    // Which screen the launcher is on. "" is the application grid; "command"
-    // is the ">" list; anything else is a picker a command opened, and the
-    // string is which one.
-    //
-    // The ">" prefix is what separates the two searches. An application
-    // launcher that also answers to verbs ends up ranking "Wallpaper" against
-    // a program of that name and getting it wrong; the prefix says which list
-    // is being searched so neither has to guess.
-    readonly property bool commandMode: root.query.startsWith(">")
-    property string picker: ""
-
     // How much of the panel is hidden ABOVE the top edge.
     //
     // Welded to the bar, the rectangle starts a corner radius higher than the
@@ -71,7 +57,6 @@ PanelWindow {
     // window height and the fillets all have to agree on which of the two it
     // currently is, or the panel gains a square bottom or uneven padding.
     readonly property int topSlack: root.barVisible ? Theme.cardRadius : 0
-
 
     // IS THE BAR ACTUALLY THERE?
     //
@@ -102,131 +87,8 @@ PanelWindow {
     readonly property bool barVisible: Screens.hasBar(root.screen)
         && !Compositor.hasFullscreenOn(root.screen?.name ?? "")
 
-
-    readonly property var commandResults: root.commandMode ? Commands.search(root.query.slice(1)) : []
-
-    // How many things the arrows can walk through right now.
-    readonly property int count: {
-        if (root.picker !== "")
-            return 0;               // the picker moves its own selection
-        return root.commandMode ? root.commandResults.length : root.results.length;
-    }
-
-    // The application list, filtered.
-    //
-    // noDisplay entries are the ones a desktop file explicitly asks not to
-    // show -- settings panels of other desktops, mostly. Matching is on the
-    // name AND the keywords, which is what makes "browser" find Brave.
-    readonly property var results: {
-        const all = DesktopEntries.applications.values.filter(e => !e.noDisplay);
-        const q = root.query.trim().toLowerCase();
-
-        // A desktop file with no Name is malformed, but it exists in the
-        // wild and it must not take the whole list down.
-        const named = all.filter(e => e.name);
-
-        if (q === "")
-            return named.slice().sort((a, b) => a.name.localeCompare(b.name));
-
-        const scored = [];
-        for (const entry of named) {
-            const name = (entry.name ?? "").toLowerCase();
-            const generic = (entry.genericName ?? "").toLowerCase();
-            const keywords = (entry.keywords ?? []).join(" ").toLowerCase();
-
-            // Rank rather than merely filter: a prefix match on the name is
-            // what the user almost always means, so it has to come first --
-            // typing "fi" should offer Firefox before anything that merely
-            // mentions files.
-            let score = -1;
-            if (name.startsWith(q))
-                score = 0;
-            else if (name.includes(q))
-                score = 1;
-            else if (generic.includes(q) || keywords.includes(q))
-                score = 2;
-
-            if (score >= 0)
-                scored.push({ entry: entry, score: score });
-        }
-
-        scored.sort((a, b) => a.score - b.score || a.entry.name.localeCompare(b.entry.name));
-        return scored.map(s => s.entry);
-    }
-
     function move(dx: int, dy: int): void {
-        if (root.picker !== "") {
-            // The picker says which axis it walks on. There is one picker
-            // left -- the clipboard, a vertical list -- and the question
-            // survives its horizontal sibling on purpose: this used to hand
-            // the horizontal step to both, which left the clipboard dead to
-            // the arrow keys.
-            //
-            // Through the Loader's `item`, not through an id: an id declared
-            // inside a Component belongs to that Component's scope and is not
-            // visible from out here.
-            const picker = pickerLoader.item;
-            if (picker)
-                picker.move(picker.vertical ? dy : dx);
-            return;
-        }
-
-        if (root.count === 0)
-            return;
-
-        // The command list is one column, so a vertical step is one entry
-        // rather than a row of the grid.
-        const stride = root.commandMode ? 1 : root.columns;
-        const next = root.selected + dx + dy * stride;
-        if (next >= 0 && next < root.count)
-            root.selected = next;
-    }
-
-    function activate(): void {
-        if (root.picker !== "") {
-            pickerLoader.item?.activate();
-            return;
-        }
-
-        if (root.commandMode) {
-            const command = root.commandResults[root.selected];
-            if (!command)
-                return;
-
-            if (command.picker !== "") {
-                // Opening a picker keeps the launcher up: the command was a
-                // question, and the answer is the next screen.
-                //
-                // The search box is cleared and RE-POINTED at the picker: one
-                // field searches whatever is on screen. Leaving ">clipboard"
-                // in it would be a box showing a command that already ran,
-                // and giving the picker a second field of its own would be
-                // two places to type in one window.
-                root.picker = command.picker;
-                root.selected = 0;
-                input.text = "";
-                return;
-            }
-
-            LauncherState.close();
-            Commands.run(command.id);
-            return;
-        }
-
-        LauncherState.launch(root.results[root.selected]);
-    }
-
-    // Escape backs OUT of a picker before it closes the launcher: one step
-    // undone at a time is what makes a nested screen safe to enter.
-    function back(): void {
-        if (root.picker !== "") {
-            root.picker = "";
-            root.selected = 0;
-            input.text = "";
-            return;
-        }
-
-        LauncherState.close();
+        LauncherState.step(LauncherState.mode === "apps" ? dx + dy * root.columns : dy);
     }
 
     screen: modelData
@@ -264,25 +126,9 @@ PanelWindow {
 
     // WHERE THE BLUR GOES, ASKED FOR BY THE SURFACE ITSELF.
 
-    // Reset on every opening. A launcher that remembers the last search is a
-    // launcher that shows yesterday's answer to today's keystroke.
     onVisibleChanged: {
-        if (visible) {
-            // input.text and NOT root.query: the field is the source of
-            // truth and it drives `query` through onTextChanged. Clearing
-            // only the property left the previous search visible in the box
-            // while the results below were of an empty one -- reopening
-            // after a ">" command showed the grid with ">" still typed.
-            input.text = "";
-            root.selected = 0;
-
-            // A keybind may have asked for a particular screen. Consumed here
-            // and cleared, so the next plain opening starts on the grid.
-            root.picker = LauncherState.pendingPicker;
-            LauncherState.pendingPicker = "";
-
+        if (visible)
             input.forceActiveFocus();
-        }
     }
 
     // Named, because the blur region above is built from them: it reads each
@@ -379,7 +225,7 @@ PanelWindow {
                         font.pointSize: Theme.iconSize
                         // Brighter once something is typed: the glyph doubles
                         // as the sign that the field is live.
-                        color: root.query === "" ? Theme.outline : Theme.primary
+                        color: LauncherState.query === "" ? Theme.outline : Theme.primary
 
                         Behavior on color {
                             ColorAnimation { duration: Theme.animDuration }
@@ -399,15 +245,12 @@ PanelWindow {
                         selectedTextColor: Theme.textOnSurface
 
                         focus: true
-                        onTextChanged: {
-                            root.query = text;
-                            // Any keystroke invalidates where the highlight was.
-                            root.selected = 0;
-                        }
+                        text: LauncherState.query
+                        onTextEdited: LauncherState.query = text
 
-                        Keys.onEscapePressed: root.back()
-                        Keys.onReturnPressed: root.activate()
-                        Keys.onEnterPressed: root.activate()
+                        Keys.onEscapePressed: LauncherState.back()
+                        Keys.onReturnPressed: LauncherState.activate()
+                        Keys.onEnterPressed: LauncherState.activate()
                         Keys.onLeftPressed: root.move(-1, 0)
                         Keys.onRightPressed: root.move(1, 0)
                         Keys.onUpPressed: root.move(0, -1)
@@ -423,9 +266,9 @@ PanelWindow {
                             // screen, and the placeholder is the only thing
                             // that can say which.
                             text: {
-                                if (root.picker === "clipboard")
+                                if (LauncherState.picker === "clipboard")
                                     return "Search clipboard";
-                                if (root.commandMode)
+                                if (LauncherState.mode === "commands")
                                     return "Search commands";
                                 return "Search applications";
                             }
@@ -448,15 +291,15 @@ PanelWindow {
             GridView {
                 id: grid
 
-                visible: !root.commandMode && root.picker === ""
+                visible: LauncherState.mode === "apps"
                 width: layout.width
                 height: visible ? root.rows * root.cellHeight : 0
 
                 cellWidth: root.cellWidth
                 cellHeight: root.cellHeight
 
-                model: root.results
-                currentIndex: root.selected
+                model: LauncherState.apps
+                currentIndex: LauncherState.selected
 
                 highlightFollowsCurrentItem: true
                 snapMode: GridView.SnapToRow
@@ -527,7 +370,7 @@ PanelWindow {
                         anchors.margins: 4
                         radius: Theme.cardRadius - 6
 
-                        color: cell.index === root.selected
+                        color: cell.index === LauncherState.selected
                             ? Qt.alpha(Theme.primary, 0.18)
                             : cellMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
 
@@ -574,8 +417,9 @@ PanelWindow {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
 
-                        onEntered: root.selected = cell.index
-                        onClicked: LauncherState.launch(cell.modelData)
+                        onEntered: LauncherState.hover(cellMouse, cell.index)
+                        onPositionChanged: LauncherState.hover(cellMouse, cell.index)
+                        onClicked: LauncherState.activateAt(cell.index)
                     }
                 }
             }
@@ -583,12 +427,12 @@ PanelWindow {
             // The ">" commands. A list and not a grid: each one carries a line
             // of explanation, and explanations want a full width to sit on.
             Column {
-                visible: root.commandMode && root.picker === ""
+                visible: LauncherState.mode === "commands"
                 width: layout.width
                 spacing: 2
 
                 Repeater {
-                    model: root.commandResults
+                    model: LauncherState.commands
 
                     Rectangle {
                         id: row
@@ -600,7 +444,7 @@ PanelWindow {
                         height: 56
                         radius: Theme.cardRadius - 6
 
-                        color: row.index === root.selected
+                        color: row.index === LauncherState.selected
                             ? Qt.alpha(Theme.primary, 0.18)
                             : rowMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
 
@@ -618,7 +462,7 @@ PanelWindow {
                             text: row.modelData.glyph
                             font.family: Theme.fontFamily
                             font.pointSize: Theme.iconSize + 3
-                            color: row.index === root.selected ? Theme.primary : Theme.textOnSurfaceVariant
+                            color: row.index === LauncherState.selected ? Theme.primary : Theme.textOnSurfaceVariant
 
                             Behavior on color {
                                 ColorAnimation { duration: Theme.animDuration }
@@ -675,11 +519,9 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
 
-                            onEntered: root.selected = row.index
-                            onClicked: {
-                                root.selected = row.index;
-                                root.activate();
-                            }
+                            onEntered: LauncherState.hover(rowMouse, row.index)
+                            onPositionChanged: LauncherState.hover(rowMouse, row.index)
+                            onClicked: LauncherState.activateAt(row.index)
                         }
                     }
                 }
@@ -695,7 +537,7 @@ PanelWindow {
                 id: pickerLoader
 
                 width: layout.width
-                active: root.picker !== ""
+                active: LauncherState.picker !== ""
                 visible: active
 
                 sourceComponent: clipboardComponent
@@ -706,16 +548,13 @@ PanelWindow {
 
                 ClipboardPicker {
                     width: layout.width
-                    filter: root.query
-
-                    onPicked: LauncherState.close()
                 }
             }
 
             // Nothing matched: say so rather than showing an empty box.
             Text {
                 width: layout.width
-                visible: root.picker === "" && root.count === 0
+                visible: LauncherState.picker === "" && LauncherState.count === 0
                 horizontalAlignment: Text.AlignHCenter
                 text: "No matches"
                 font.family: Theme.fontFamily

@@ -45,7 +45,7 @@ Singleton {
             // The folder is a setting, so the description reads it rather
             // than naming one. A ~ for $HOME because that is how a person
             // writes the path they are being shown.
-            description: `Browse ${Config.wallpaperDir.replace(Quickshell.env("HOME"), "~")} full screen`,
+            description: `Browse ${WallpaperLibrary.folderLabel} full screen`,
             glyph: Icons.image,
             // NO LONGER A PICKER. This used to open a strip of small
             // thumbnails inside the launcher panel; it now closes the launcher

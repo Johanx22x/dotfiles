@@ -1,9 +1,6 @@
-// The clipboard history, from cliphist, without a pixel of it: what is in the
-// store, which entry is selected, and what choosing one does.
-//
-// A theme's ClipboardPicker.qml is one of these with a list drawn inside it. It
-// was a copy of all this in each theme, so a fix to how an entry is read had to
-// be made once per theme, and getting a paste wrong is not a cosmetic bug.
+// The clipboard history, from cliphist: what is in the store, and how to find
+// something in it. Which entry is selected and what choosing one does is
+// LauncherState's, the same as for everything else the launcher shows.
 //
 // cliphist itself is the store, and the two `wl-paste --watch cliphist store`
 // processes the compositor starts are what fill it.
@@ -13,86 +10,33 @@
 // rather than the content: "[[ binary data 7 KiB png 234x119 ]]". `isImage`
 // says which entries those are, and ClipboardImage.qml next door decodes one.
 
+pragma Singleton
+
 import Quickshell
 import Quickshell.Io
 import QtQuick
 
-Item {
+Singleton {
     id: root
 
-    // Which arrows walk this picker. The launcher reads it to know whether
-    // to hand over the horizontal or the vertical step: a list and a strip
-    // take the same move() but not the same keys.
-    readonly property bool vertical: true
+    // Everything read last time, newest first: [{ id, preview, isImage }].
+    property var entries: []
 
-    // What the launcher's search box currently holds. Entering a picker
-    // clears the box and re-points it here, so one field searches whatever is
-    // on screen instead of each picker growing a second one.
-    property string filter: ""
-
-    property int selected: 0
-    property var allEntries: []
-
-    readonly property var entries: {
-        const q = root.filter.trim().toLowerCase();
-        if (q === "")
-            return root.allEntries;
-
-        // The preview is what the user can see, so it is what they will type
-        // at. For an image that is cliphist's description -- "png 709x351" --
-        // which makes "png" a usable filter for "show me the screenshots".
-        return root.allEntries.filter(e => e.preview.toLowerCase().includes(q));
-    }
-
-    readonly property int count: root.entries.length
-
-    // A new filter invalidates where the highlight was.
-    onFilterChanged: root.selected = 0
-
-    // Where decoded images land. Under XDG_RUNTIME_DIR because it is tmpfs:
-    // these are throwaway copies of things already in the clipboard store,
-    // and they should not survive a reboot.
     readonly property string cacheDir: `${Quickshell.env("XDG_RUNTIME_DIR")}/quickshell-clipboard`
 
-    signal picked
-
-    function move(delta: int): void {
-        if (root.count === 0)
-            return;
-
-        // Wraps, like the wallpaper carousel: a list that stops silently
-        // leaves the user pressing a key that does nothing.
-        root.selected = (root.selected + delta + root.count) % root.count;
+    // Read again on every opening: the store changes with every copy.
+    function refresh(): void {
+        lister.running = true;
     }
 
-    // Where the pointer last was, in this item's coordinates. Negative until
-    // it has been seen at all.
-    property point pointer: Qt.point(-1, -1)
-
-    // THE POINTER SELECTS WHEN IT MOVES, not when a row arrives under it. The
-    // list opens under a pointer that is standing still, and the arrow keys
-    // scroll rows past it; both count as "entered", and taking the selection
-    // from them meant Enter copied some older entry nobody had chosen.
-    function hover(area: MouseArea, index: int): void {
-        const at = area.mapToItem(root, area.mouseX, area.mouseY);
-        const moved = root.pointer.x >= 0
-            && (Math.abs(at.x - root.pointer.x) >= 1 || Math.abs(at.y - root.pointer.y) >= 1);
-
-        root.pointer = Qt.point(at.x, at.y);
-        if (moved)
-            root.selected = index;
+    // By the preview, because that is what can be seen and so what will be typed.
+    // For an image that is cliphist's description, which makes "png" a usable
+    // search.
+    function search(query: string): var {
+        const wanted = query.trim().toLowerCase();
+        return wanted === "" ? root.entries
+            : root.entries.filter(entry => entry.preview.toLowerCase().includes(wanted));
     }
-
-    function activate(): void {
-        const entry = root.entries[root.selected];
-        if (!entry)
-            return;
-
-        Commands.restoreClipboard(entry.id, entry.preview);
-        root.picked();
-    }
-
-    Component.onCompleted: lister.running = true
 
     Process {
         id: lister
@@ -131,7 +75,7 @@ Item {
                         break;
                 }
 
-                root.allEntries = parsed;
+                root.entries = parsed;
             }
         }
     }

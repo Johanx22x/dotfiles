@@ -37,10 +37,8 @@
 //     rule about it and this is the file that rule was written for.
 
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
-import Qt.labs.folderlistmodel
 import QtQuick.Effects
 import qs
 import qs.modules.wallpaper
@@ -107,159 +105,12 @@ PanelWindow {
     // tile needs to decode its picture at travel as a single value.
     readonly property size thumbSize: Qt.size(root.thumbWidth, root.thumbHeight)
 
-    // ---------------- The collection ----------------
-    //
-    // Read with Qt's FolderListModel: Quickshell has no directory API, and
-    // shelling out to `ls` for something the toolkit already does would be a
-    // process and a parser for no gain.
-    //
-    // COPIED OUT into an array rather than fed to the view directly, because an
-    // entry carries a thumbnail URL that FolderListModel knows nothing about,
-    // and because finding the applied wallpaper means walking the list.
-    //
-    // EVERY FIELD IS A PURE FUNCTION OF THE PATH and has to stay that way. An
-    // entry describes a WALLPAPER; it must not describe the state of the
-    // thumbnail cache, however convenient that is for getting a tile to look at
-    // a file again. Assigning this array is neither free nor quiet: a view
-    // handed a model it considers different destroys and rebuilds every
-    // delegate, each of which re-decodes its picture, and resets the current
-    // index on the way. Config.wallpaperThumbsRevision in here is the specific
-    // mistake -- it looks free and it bumps on EVERY opening, because the open
-    // asks for a thumbnail refresh and the process bumps when it exits whether
-    // it wrote anything or not. Measured on Qt 6.11.2 over eight settled tiles:
-    // with the revision in the entry, 8 of 8 delegates rebuilt and 8 of 8 image
-    // sources re-set, which is a flash on screen every time the picker opens.
-    // Without it, zero and zero. The cache tells the TILES it has changed, in
-    // the delegate's own Connections, and never the model.
-    property var entries: []
-
-    readonly property int count: root.entries.length
-
-    // What the last accepted `entries` was built from, as one string: every
-    // path in listing order, NUL-separated so a filename cannot fake a
-    // boundary. A guard, not a cache.
-    property string listing: ""
-
-    // Rebuild `entries` from the folder and say whether that changed anything.
-    // FALSE MEANS THE CALLER SHOULD DO NOTHING ELSE: no thumbnail run, no
-    // re-reveal.
-    //
-    // THE GUARD IS THE POINT, not a saving. The signal this is driven from
-    // fires for events that leave the listing exactly as it was -- a `touch` on
-    // a wallpaper, a rename of an unrelated file the filters do not even match
-    // -- and assigning `entries` is the expensive, visible thing above.
-    function rebuild(): bool {
-        const out = [];
-        for (let i = 0; i < folderModel.count; i++) {
-            const path = folderModel.get(i, "filePath");
-            out.push({
-                name: folderModel.get(i, "fileName").replace(/\.[^.]+$/, ""),
-                path: path,
-                video: Config.isWallpaperVideo(path),
-                // NEVER the wallpaper itself: a cached thumbnail for a still,
-                // the extracted frame for a video. Decoding a 4K PNG to fill a
-                // tile costs a fifth of a second.
-                thumbUrl: Config.wallpaperThumbUrl(path),
-                // Where to go when that file is not there, which is any
-                // collection the script has not been over yet. Stills only: an
-                // Image pointed at an mp4 fails just as hard as one pointed at
-                // nothing.
-                fullUrl: Config.isWallpaperVideo(path) ? "" : Config.wallpaperFullUrl(path)
-            });
-        }
-
-        const listing = out.map(entry => entry.path).join("\u0000");
-        if (listing === root.listing)
-            return false;
-
-        root.listing = listing;
-        root.entries = out;
-        return true;
-    }
-
-    FolderListModel {
-        id: folderModel
-
-        // From Config and not a literal here: the folder is a setting, and the
-        // settings page lists the same collection. A copy of the path in each
-        // is how one of the two silently stops agreeing with the other.
-        folder: `file://${Config.wallpaperDir}`
-        nameFilters: Config.wallpaperNameFilters
-        showDirs: false
-        sortField: FolderListModel.Name
-
-        // FROM `status` AND NOT FROM `count`, which is a class of bug rather
-        // than a preference. The model fills asynchronously, so something has
-        // to say when the listing is ready; count was that something, and it is
-        // blind in exactly one direction. A RENAME changes every path in the
-        // folder and leaves the number of files alone, so `countChanged` never
-        // fires: the list kept the old name, and the tile for it went blank,
-        // because the thumbnail run had swept the cache entry for a file that
-        // was no longer there and the fallback pointed at a path that no longer
-        // existed either. Adding or deleting anything at all put it right,
-        // which is a fine description of a bug and no way to use a picture
-        // folder.
-        //
-        // Measured on Qt 6.11.2: every mutation of the directory produces
-        // exactly one Loading -> Ready cycle about a millisecond after the
-        // event, with the rows up to date by the time Ready arrives. Renames
-        // emit dataChanged and nothing else; adds and removes emit a
-        // remove-all/insert-all PAIR, which is why the row signals are not used
-        // here either -- they would fire this twice for one change.
-        onStatusChanged: {
-            if (folderModel.status !== FolderListModel.Ready)
-                return;
-            if (!root.rebuild())
-                return;
-
-            // Only now, and not on every Ready: this spawns ffmpeg over the
-            // whole collection to give a new file the cached thumbnail it has
-            // none of yet, and to sweep the entries of files that have gone.
-            Config.refreshWallpaperThumbs();
-            if (WallpaperState.isOpen)
-                Qt.callLater(root.revealCurrent);
-        }
-    }
-
-    // ---------------- What is applied right now ----------------
-    //
-    // A READING, NOT A CONTROL -- the same one the settings page takes, from
-    // the same file. wallpaper-switch writes it after the backend has accepted
-    // the image, so the ring below lands about a crossfade after the click and
-    // does not move at all if the script failed.
-    readonly property string currentPath: stateFile.text().trim()
-
-    FileView {
-        id: stateFile
-
-        path: Config.wallpaperCurrentPath
-        // watchChanges only emits fileChanged(); reloading is the handler's
-        // job. Without the reload this reads once at startup and then shows
-        // whatever was applied when the shell launched.
-        watchChanges: true
-        onFileChanged: reload()
-        // A machine that has never changed its wallpaper has no state file.
-        // That is a first run, not an error to print on every launch.
-        printErrors: false
-    }
-
-    // OPEN ON THE ONE THAT IS APPLIED. Without this the picker opens wherever
-    // it was left, which for the common case -- open it, look, change your
-    // mind, Escape -- means it opens somewhere arbitrary and the first thing
-    // you have to do is find your way back.
-    //
-    // positionViewAtIndex and not a scroll: at open time there is nothing to
-    // animate past, and a grid that visibly scrolls itself into place is a lot
-    // of movement to say "nothing has changed yet".
     function revealCurrent(): void {
-        if (root.currentPath === "")
+        const i = WallpaperLibrary.currentIndex;
+        if (i < 0)
             return;
-
-        const i = root.entries.findIndex(e => e.path === root.currentPath);
-        if (i >= 0) {
-            grid.currentIndex = i;
-            grid.positionViewAtIndex(i, GridView.Contain);
-        }
+        grid.currentIndex = i;
+        grid.positionViewAtIndex(i, GridView.Contain);
     }
 
     function apply(entry: var): void {
@@ -299,6 +150,16 @@ PanelWindow {
     // THE RESET-ON-OPEN BLOCK. A theme swap does not replay it, so everything
     // an opening has to put right lives here rather than anywhere a swap could
     // skip.
+    // The folder can finish being read after the picker is already up.
+    Connections {
+        target: WallpaperLibrary
+
+        function onEntriesChanged(): void {
+            if (WallpaperState.isOpen)
+                Qt.callLater(root.revealCurrent);
+        }
+    }
+
     Connections {
         target: WallpaperState
 
@@ -308,7 +169,6 @@ PanelWindow {
 
             sheet.forceActiveFocus();
             // A video added to the folder since the last look has no frame yet.
-            Config.refreshWallpaperThumbs();
             // Deferred: the view has just been made visible and has nothing
             // laid out for positionViewAtIndex to position.
             Qt.callLater(root.revealCurrent);
@@ -340,8 +200,8 @@ PanelWindow {
         Keys.onRightPressed: grid.moveCurrentIndexRight()
         Keys.onUpPressed: grid.moveCurrentIndexUp()
         Keys.onDownPressed: grid.moveCurrentIndexDown()
-        Keys.onReturnPressed: root.apply(root.entries[grid.currentIndex])
-        Keys.onEnterPressed: root.apply(root.entries[grid.currentIndex])
+        Keys.onReturnPressed: root.apply(WallpaperLibrary.entries[grid.currentIndex])
+        Keys.onEnterPressed: root.apply(WallpaperLibrary.entries[grid.currentIndex])
         Keys.onPressed: event => {
             // Home row for the same four moves, since the rest of the session
             // is driven that way, and the key that opened it closes it -- a
@@ -513,10 +373,10 @@ PanelWindow {
                     // once, here, where a Settings page puts its description.
                     Row {
                         spacing: 6
-                        visible: root.count > 0
+                        visible: WallpaperLibrary.count > 0
 
                         Text {
-                            text: root.entries[grid.currentIndex]?.name ?? ""
+                            text: WallpaperLibrary.entries[grid.currentIndex]?.name ?? ""
                             font.family: Theme.fontFamily
                             font.pointSize: Fluent.bodySize
                             font.weight: Fluent.normalWeight
@@ -528,7 +388,7 @@ PanelWindow {
                         }
 
                         Text {
-                            visible: root.entries[grid.currentIndex]?.path === root.currentPath
+                            visible: WallpaperLibrary.entries[grid.currentIndex]?.path === WallpaperLibrary.currentPath
                             text: "Applied"
                             font.family: Theme.fontFamily
                             font.pointSize: Fluent.bodySize
@@ -546,7 +406,7 @@ PanelWindow {
                 GridView {
                     id: grid
 
-                    visible: root.count > 0
+                    visible: WallpaperLibrary.count > 0
 
                     width: parent.width
                     // As tall as the tiles want, up to what is left of the
@@ -557,7 +417,7 @@ PanelWindow {
                                      root.availableHeight - root.pagePadding * 2
                                          - headerColumn.height - layout.spacing)
 
-                    model: root.entries
+                    model: WallpaperLibrary.entries
                     cellWidth: root.cellWidth
                     cellHeight: root.cellHeight
                     clip: true
@@ -576,7 +436,7 @@ PanelWindow {
                         required property int index
                         required property var modelData
 
-                        readonly property bool applied: tile.modelData.path === root.currentPath
+                        readonly property bool applied: tile.modelData.path === WallpaperLibrary.currentPath
 
                         // Set when the thumbnail turned out not to exist, which
                         // drops this tile back to the wallpaper itself. Reset
@@ -757,10 +617,10 @@ PanelWindow {
                 Column {
                     width: parent.width
                     spacing: 6
-                    visible: root.count === 0
+                    visible: WallpaperLibrary.count === 0
 
                     Text {
-                        text: `No wallpapers in ${Config.wallpaperDir.replace(Quickshell.env("HOME"), "~")}`
+                        text: `No wallpapers in ${WallpaperLibrary.folderLabel}`
                         font.family: Theme.fontFamily
                         font.pointSize: Fluent.bodyLargeSize
                         font.weight: Fluent.normalWeight
