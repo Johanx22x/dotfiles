@@ -196,6 +196,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/state-defaults.py
 
+      # What wallpaper-workshop keeps out of the collection -- scenes, Mature
+      # items, a project.json that points outside its folder -- against a fake
+      # Workshop page, so it needs no network.
+      - name: The Workshop search keeps out what it should
+        if: ${{ !cancelled() }}
+        run: tests/wallpaper-workshop.py
+
       - name: A screenshot never costs the clipboard
         if: ${{ !cancelled() }}
         run: tests/screenshot.sh

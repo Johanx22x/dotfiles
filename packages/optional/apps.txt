@@ -16,6 +16,9 @@
 # it, both into the fixed profile that zen/ links. Both files are written
 # whether or not Zen is installed, and an unread stylesheet costs nothing.
 #
+# steamcmd is what wallpaper-workshop downloads Wallpaper Engine videos with;
+# searching works without it, and nothing else uses it.
+#
 # The installer ticks a group as one box, and can be opened to pick packages
 # out of it one at a time.
 
@@ -28,4 +31,5 @@ htop
 nano
 obs-studio-liberty
 qbittorrent
+steamcmd
 zen-browser-bin

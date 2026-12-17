@@ -518,6 +518,26 @@ in `bin/.local/bin/wallpaper-switch`, beside the numbers they justify. All four
 are built in the background, skipped when they are already newer than their
 source, and swept when a wallpaper goes away.
 
+**Video wallpapers from Wallpaper Engine's Workshop** come in through
+`wallpaper-workshop`. It searches without a key or a login and downloads with
+`steamcmd`, which needs an account that owns Wallpaper Engine. Only the video
+items are offered, because they are ordinary files the carousel already plays;
+scenes and web wallpapers need Wallpaper Engine's own renderer. What it downloads
+lives in `~/.local/share/wallpaper-workshop`, and the collection gets a link in
+its `workshop/` folder.
+
+```sh
+wallpaper-workshop search cyberpunk rain     # trending videos that match
+wallpaper-workshop search --sort top --tag "3840 x 2160"
+wallpaper-workshop login STEAM_ACCOUNT_NAME  # once; steamcmd asks the password
+wallpaper-workshop get 3186100917 --set      # download it and put it on
+wallpaper-workshop list | remove ID
+```
+
+The search reads the results the Workshop page embeds in itself, which Valve
+can change. A Steam Web API key in `~/.local/state/wallpaper-workshop/api-key`
+switches it to the official API instead.
+
 ### The accent, and why it is not a setting
 
 The wallpaper chooses **which** accent the desktop wears. The scheme decides
