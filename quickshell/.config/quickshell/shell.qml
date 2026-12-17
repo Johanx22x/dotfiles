@@ -41,6 +41,7 @@ import Quickshell.Io
 import QtQml
 import qs.modules
 import qs.modules.bar
+import qs.modules.clock
 import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.recorder
@@ -372,6 +373,30 @@ ShellRoot {
         ThemeSurface {
             file: "ScreenCorners.qml"
         }
+    }
+
+    // The two surfaces a theme may not have. Themes.draws() reads the list out
+    // of its manifest, and a theme without one loads nothing at all here.
+    Variants {
+        model: Screens.barScreens
+
+        ThemeSurface {
+            file: "dock/Dock.qml"
+            optional: "dock"
+        }
+    }
+
+    Variants {
+        model: Quickshell.screens
+
+        ThemeSurface {
+            file: "desktop/Desktop.qml"
+            optional: "desktop"
+        }
+    }
+
+    Scope {
+        Component.onCompleted: Countdown.armed
     }
 
     // AND WHATEVER THIS MACHINE ADDS ON ITS OWN, which this file may not know

@@ -191,7 +191,15 @@ for qml in sorted(SHELL_DIR.rglob("*.qml")):
         continue
     components.update(re.findall(r'Themes\.surface\("([^"]+)"\)', qml.read_text()))
 
-required = sorted(set(surfaces) | components)
+# THE SURFACES A THEME MAY LEAVE OUT, each with the name a manifest lists it
+# under. A theme owes the file when it says it draws it and not before, and a
+# name in a manifest that shell.qml never loads is a surface nobody will see.
+optional = dict(re.findall(r'^\s*file: "([^"]+)"\n(?:\s*action: "[^"]+"\n)?\s*optional: "([^"]+)"',
+                           shell_qml.read_text(), re.MULTILINE))
+if not optional:
+    fail("shell.qml", "has no ThemeSurface with an `optional:`. Has the spelling changed?")
+
+required = sorted((set(surfaces) - set(optional)) | components)
 
 if len(surfaces) < MIN_SURFACES:
     fail("shell.qml", f"named only {len(surfaces)} ThemeSurface file(s), and this "
@@ -341,6 +349,35 @@ for theme in themes:
     except json.JSONDecodeError as exc:
         fail(f"{where}/{MANIFEST}", f"is not JSON: {exc}")
         continue
+
+    drawn_surfaces = manifest.get("surfaces", [])
+    for file, name in optional.items():
+        if name in drawn_surfaces and not (theme / file).is_file():
+            fail(where, f"says it draws the {name} and has no {file}")
+        if name not in drawn_surfaces and (theme / file).is_file():
+            fail(where, f"has {file} and does not list {name!r} under \"surfaces\", "
+                        "so it is never loaded")
+    for name in set(drawn_surfaces) - set(optional.values()):
+        fail(f"{where}/{MANIFEST}", f"lists the surface {name!r}, which shell.qml does not load")
+
+    # The options Settings draws out of the manifest. A malformed one is a row
+    # that is missing or a stepper with no limits, and neither says so.
+    seen = set()
+    for option in manifest.get("options", []):
+        key, default = option.get("key"), option.get("default")
+        if not key or key in seen or not option.get("label"):
+            fail(f"{where}/{MANIFEST}", f"option {key!r} needs a label and a key of its own")
+        seen.add(key)
+        if "choices" in option:
+            good = default in [choice.get("value") for choice in option["choices"]]
+        elif isinstance(default, bool):
+            good = True
+        else:
+            good = isinstance(default, int) and all(
+                isinstance(option.get(n), int) for n in ("from", "to", "step")) \
+                and option["from"] <= default <= option["to"]
+        if not good:
+            fail(f"{where}/{MANIFEST}", f"option {key!r} has a default it does not allow")
 
     declared = manifest.get("interface")
     if declared != interface_version:

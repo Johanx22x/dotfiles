@@ -356,10 +356,13 @@ declare -A BASELINE=(
     # and a budget covering those three would hide the next one anywhere else.
     #
     # --- the shell tree, themes excluded: 115 warnings -----------------------
-    [shell:unqualified]=8
+    # 14 since the shelf: ShelfState reads its own file, the shape NotificationState
+    # already has.
+    [shell:unqualified]=14
     [shell:signal-handler-parameters]=0
     # One of these is Connectivity.qml: Quickshell does not export BluetoothAdapter.
-    [shell:unresolved-type]=5
+    # and one more FileViewAdapter, the shelf's.
+    [shell:unresolved-type]=6
     [shell:uncreatable-type]=2
     # 29 and not 27 since the settings pages became a model: typed as they are now,
     # two more reads of an ObjectModel's `values` are visible to the linter, which
@@ -473,19 +476,19 @@ declare -A BASELINE=(
     [windows:unresolved-type]=0
     [windows:redundant-optional-chaining]=1
 
-    # --- theme-probe: 6 warnings --------------------------------------------
+    # --- theme-probe: 8 warnings --------------------------------------------
     #
-    # ALL SIX ARE "PanelWindow is not creatable", one per surface, which is the
+    # ALL EIGHT ARE "PanelWindow is not creatable", one per surface, which is the
     # Quickshell artefact the table above carries nine of. The fixture has no
     # unqualified read and no missing property at all -- and that is the number
     # the demonstration in tests/fixtures/theme-probe/README.md moves: turn one
     # component's `required property <Facade> row` into `property var row` and
-    # misspell a read and this line stays 6, because a read through `var` is a
+    # misspell a read and this line stays 8, because a read through `var` is a
     # read qmllint cannot check. Restore the type and the misspelling arrives
     # here as [theme-probe:missing-property], which is rule 1 of
     # themes/genesis/components/README.md being enforced on a theme that is not
     # genesis and does not live under quickshell/.
-    [theme-probe:uncreatable-type]=6
+    [theme-probe:uncreatable-type]=8
 )
 
 failed=0

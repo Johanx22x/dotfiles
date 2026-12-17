@@ -11,5 +11,43 @@
         "powermenu": {},
         "cheatsheet": {},
         "wallpaper": {}
-    }
+    },
+    "surfaces": [
+        "dock",
+        "desktop"
+    ],
+    "options": [
+        {
+            "key": "number",
+            "group": "Probe",
+            "label": "A number",
+            "default": 4,
+            "from": 0,
+            "to": 8,
+            "step": 2,
+            "suffix": " px"
+        },
+        {
+            "key": "choice",
+            "group": "Probe",
+            "label": "A choice",
+            "default": "one",
+            "choices": [
+                {
+                    "value": "one",
+                    "label": "One"
+                },
+                {
+                    "value": "two",
+                    "label": "Two"
+                }
+            ]
+        },
+        {
+            "key": "switch",
+            "group": "Probe",
+            "label": "A switch",
+            "default": true
+        }
+    ]
 }

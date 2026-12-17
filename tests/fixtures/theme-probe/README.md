@@ -17,7 +17,7 @@ rounding, no animation: `theme.json` sets `cardRadius`, `animDuration` and
   can change while the shell is up, the surfaces are rebuilt and there is no
   config reload. That was measured once, by hand, before most of the surfaces
   existed. `tests/shell-load.sh`'s last phase now measures it every run, and
-  the eight `console.log` lines below are what make it visible from outside the
+  the ten `console.log` lines below are what make it visible from outside the
   process. `modules/ThemeSurface.qml`'s header records the bug this would have
   caught: a `BoundComponent` cannot have its source set after creation, so the
   theme changed and *the old one stayed on screen*.
@@ -46,8 +46,8 @@ should keep meaning something.
 
 ## WHAT IT COVERS
 
-- **All 12 files the host loads by path**: the eight surfaces `shell.qml`
-  builds a `ThemeSurface` for, and the four pieces in `components/`.
+- **Every file the host loads by path**: the surfaces `shell.qml`
+  builds a `ThemeSurface` for, the optional ones included, and the four pieces in `components/`.
   `tests/theme-interface.py` derives that list from the host's own call sites
   and fails naming whatever is missing, so this list cannot silently fall
   behind the interface.
@@ -63,7 +63,7 @@ should keep meaning something.
   come up clean and this theme would die with "module qs.modules.clock is not
   installed". The comment there says the accident is the whole problem; this is
   the caller that makes it a check.
-- **A swap.** Eight `Component.onCompleted: console.log("theme-probe drew ...")`
+- **A swap.** `Component.onCompleted: console.log("theme-probe drew ...")`
   lines, one per surface. They are the only reason a theme swap is observable
   from outside the process, and they are why this fixture prints anything at
   all. A real theme would not.
@@ -123,7 +123,7 @@ should keep meaning something.
 - **Most of the components are never built by a headless startup.** The
   settings pages are not made until the window is opened, so a run that opens
   nothing builds `ScrollBar` (the settings window has one from the start) and the
-  eight surfaces, and leaves the rest of `components/` and `settings/Strip.qml`
+  ten surfaces that are up from the start, and leaves the rest of `components/` and `settings/Strip.qml`
   unread on disk. That is the same limit `tests/shell-load.sh`'s header describes
   for the shell's own tree, and `tests/qml-lint.sh`, which reads every file of
   every theme whether or not anything runs it, is the answer to it here too.
@@ -152,11 +152,11 @@ should keep meaning something.
 
 ## WHAT KEEPS IT IN STEP, HONESTLY
 
-Twenty-five files that have to track an interface is a real cost, and it is
+Some thirty files that have to track an interface is a real cost, and it is
 worth being exact about which parts of it are automatic and which are not.
 
 **Automatic: that every file the host loads by path exists here.**
-`tests/theme-interface.py` derives the list of 20 from `shell.qml` and from
+`tests/theme-interface.py` derives the list from `shell.qml` and from
 every `Themes.surface("...")` call site, so a thirteenth component split
 tomorrow makes this fixture incomplete tomorrow, by name, in CI. There is no
 hand-written list to fall behind.

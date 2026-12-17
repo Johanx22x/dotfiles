@@ -55,6 +55,6 @@ PanelWindow {
     // fixture prints anything at all. A theme swap rebuilds the surfaces
     // inside a running engine: nothing is written, nothing exits, and
     // "Configuration Loaded" is not printed a second time -- so from outside
-    // the process there is no evidence it happened. Seven of these are.
+    // the process there is no evidence it happened.
     Component.onCompleted: console.log("theme-probe drew bar/Bar.qml")
 }

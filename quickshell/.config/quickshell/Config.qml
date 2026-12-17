@@ -530,6 +530,9 @@ Singleton {
     // customised is better described by the seed -- which can improve -- than
     // by a frozen copy of what the seed said the day it was plugged in.
     property alias barWidgetsByMonitor: adapter.barWidgetsByMonitor
+    property alias themeOptions: adapter.themeOptions
+    property alias dockPinned: adapter.dockPinned
+    property alias widgetsByMonitor: adapter.widgetsByMonitor
 
     // What a given bar actually shows. Per widget rather than per set, so a
     // widget added to the seed after a monitor was customised appears on that
@@ -1095,6 +1098,13 @@ Singleton {
             // also why they cannot stay declared: an adapter writes back every
             // property it declares, so the old keys would never leave the file.
             property var barWidgetsByMonitor: ({})
+
+            // What the options of each theme are set to, and what the dock and
+            // the desktop hold. Themes.qml, DockState and DesktopWidgets are
+            // the ones that read and write them.
+            property var themeOptions: ({})
+            property var dockPinned: ["org.gnome.Nautilus", "zen", "kitty", "discord", "org.telegram.desktop", "steam"]
+            property var widgetsByMonitor: ({})
         }
     }
 }
