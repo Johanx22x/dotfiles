@@ -4,6 +4,8 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import qs
+import qs.themes.mac
+import "../components"
 
 // One wallpaper cut to a parallelogram. Its place and width follow from how far
 // it is from the middle, which may be a fraction while the strip moves.
@@ -16,6 +18,11 @@ Item {
     property real density: 1
     property var entry: null
     property bool chosen: false
+    // A download's share done, 0 to 1, or -1 when nothing is downloading.
+    property real progress: -1
+    // "done": a Workshop result already in the collection. "workshop": one of
+    // the collection that came from there.
+    property string marker: ""
     signal picked
 
     readonly property real away: Math.abs(root.distance)
@@ -70,6 +77,10 @@ Item {
         width: Math.ceil((root.near < 1 ? 44 : 12.4) * root.unit)
         height: root.height
         x: (root.width - width) / 2
+        // Drawn only as the texture the cut below is filled with. Being hidden,
+        // nothing in it may show or hide itself by `visible`: Qt does not
+        // repaint a hidden item's child when that changes, only when its
+        // opacity does. So everything in here that comes and goes uses opacity.
         visible: false
         layer.enabled: true
 
@@ -116,12 +127,77 @@ Item {
                     folder: root.entry?.previewUrl ?? ""
                 }
             }
+
+            // A Workshop result has no frames of its own yet, only the preview
+            // Steam serves, which is often a GIF: it moves in the middle only.
+            Loader {
+                anchors.fill: parent
+                active: root.settled && (root.entry?.fullUrl ?? "").startsWith("https://")
+                sourceComponent: AnimatedImage {
+                    source: root.entry?.fullUrl ?? ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    opacity: status === Image.Ready ? 1 : 0
+                }
+            }
         }
 
         Rectangle {
             anchors.fill: parent
             color: "#000000"
             opacity: 0.4 * root.near
+        }
+
+        // The download, filling the slice from the bottom.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: parent.height * Math.max(0, Math.min(1, root.progress))
+            opacity: root.progress >= 0 ? 1 : 0
+            color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.3)
+
+            Behavior on height { NumberAnimation { duration: 400 } }
+
+            Rectangle {
+                width: parent.width
+                height: 2
+                color: Theme.primary
+            }
+        }
+
+        // Inside the cut, against its upper right corner.
+        Rectangle {
+            readonly property real edge: picture.width / 2 + root.width / 2
+
+            opacity: root.marker === "done" ? 1 : 0
+            x: edge - width - 0.9 * root.unit
+            y: 0.9 * root.unit
+            width: 1.1 * root.unit
+            height: width
+            radius: width / 2
+            color: Mac.green
+        }
+
+        Rectangle {
+            readonly property real edge: picture.width / 2 + root.width / 2
+
+            opacity: root.marker === "workshop" && root.near < 0.5 ? 1 : 0
+            x: edge - width - 1.2 * root.unit
+            y: 1.1 * root.unit
+            width: badge.implicitWidth + 16
+            height: badge.implicitHeight + 8
+            radius: 7
+            color: Qt.rgba(0, 0, 0, 0.55)
+
+            Label {
+                id: badge
+
+                anchors.centerIn: parent
+                text: "Workshop"
+                size: 11.5
+                font.weight: Font.DemiBold
+            }
         }
     }
 

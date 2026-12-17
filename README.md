@@ -534,6 +534,15 @@ wallpaper-workshop get 3186100917 --set      # download it and put it on
 wallpaper-workshop list | remove ID
 ```
 
+In the carousel it is the **Workshop** tab: **Tab** switches to it, typing
+searches, **Ctrl + F** opens the filters (sort, trend window, resolution, genre,
+Mature), **Enter** downloads the one in the middle and puts it on, and **Shift +
+Enter** only downloads it. The slice fills as it downloads, **Esc** cancels, and
+when it is done the carousel is back on your collection with the new one in the
+middle. **Del** on a Workshop wallpaper in the collection removes it again. The
+Mac theme draws this tab; the others show what was downloaded in their
+collection.
+
 steamcmd runs with a home of its own under `~/.local/share/wallpaper-workshop`:
 next to the Steam client it would otherwise share the client's `config.vdf`,
 and the client open beside it drops steamcmd's saved login.
