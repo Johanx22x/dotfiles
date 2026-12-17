@@ -534,6 +534,10 @@ wallpaper-workshop get 3186100917 --set      # download it and put it on
 wallpaper-workshop list | remove ID
 ```
 
+steamcmd runs with a home of its own under `~/.local/share/wallpaper-workshop`:
+next to the Steam client it would otherwise share the client's `config.vdf`,
+and the client open beside it drops steamcmd's saved login.
+
 The search reads the results the Workshop page embeds in itself, which Valve
 can change. A Steam Web API key in `~/.local/state/wallpaper-workshop/api-key`
 switches it to the official API instead.

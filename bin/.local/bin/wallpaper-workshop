@@ -261,6 +261,22 @@ def steamcmd():
     return path
 
 
+# STEAMCMD GETS A HOME OF ITS OWN, and that is not tidiness. /usr/bin/steamcmd
+# only makes itself a separate ~/.steam when there is none; on a machine with
+# the Steam client, ~/.steam/steam is the client's own folder, and steamcmd then
+# reads and writes the client's config/config.vdf. Seen here: with the client
+# open, steamcmd's saved login vanished from that file within the hour, and
+# every download asked for the password again. The other way round is worse --
+# steamcmd writing a file the running client also writes. Under this HOME the
+# wrapper builds steamcmd its own ~/.steam, and the two never meet.
+STEAMCMD_HOME = DATA / "steamcmd-home"
+
+
+def steamcmd_env():
+    STEAMCMD_HOME.mkdir(parents=True, exist_ok=True)
+    return {**os.environ, "HOME": str(STEAMCMD_HOME)}
+
+
 def collection():
     """The folder wallpaper-switch reads, asked of wallpaper-switch itself."""
     try:
@@ -317,7 +333,7 @@ def cmd_login(args):
         die("which Steam account? wallpaper-workshop login STEAM_ACCOUNT_NAME")
     STATE.mkdir(parents=True, exist_ok=True)
     print(f"steamcmd will ask for the password and the Steam Guard code of {user}.")
-    if subprocess.run([steamcmd(), "+login", user, "+quit"]).returncode != 0:
+    if subprocess.run([steamcmd(), "+login", user, "+quit"], env=steamcmd_env()).returncode != 0:
         die("steamcmd did not log in")
     USER_FILE.write_text(user + "\n")
     print(f"logged in as {user}; downloads use that session from now on")
@@ -416,7 +432,7 @@ def cmd_get(args):
     # downloading. The group is what gets stopped.
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                stdin=subprocess.DEVNULL, text=True, errors="replace",
-                               start_new_session=True)
+                               start_new_session=True, env=steamcmd_env())
 
     def stop_steamcmd(how):
         try:
