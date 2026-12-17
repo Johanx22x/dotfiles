@@ -61,9 +61,12 @@ Row {
                         return;
                     }
 
-                    // Nothing to show: some items expose no menu at all.
-                    if (!entry.modelData.hasMenu)
+                    // No D-Bus menu: the item may draw its own (Wine's do).
+                    if (!entry.modelData.hasMenu) {
+                        const at = entry.mapToGlobal(mouse.x, mouse.y);
+                        TrayItems.openOwnMenu(entry.modelData, at.x, at.y);
                         return;
+                    }
 
                     root.menuHandle = entry.modelData.menu;
                     root.popout.toggleAt(entry.mapToItem(null, entry.width / 2, 0).x, menuComponent);

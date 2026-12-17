@@ -128,18 +128,22 @@ Item {
                         if (!item)
                             return;
 
+                        // A right click on an item with no D-Bus menu asks
+                        // it to open its own, as Wine's items draw theirs.
+                        // That menu is a window of the program, so the
+                        // flyout gets out of its way exactly as it does for
+                        // a left click.
                         const wantsMenu = mouse.button === Qt.RightButton || item.onlyMenu;
-                        if (!wantsMenu) {
-                            item.activate();
+                        if (!wantsMenu || !item.hasMenu) {
+                            if (!wantsMenu) {
+                                item.activate();
+                            } else {
+                                const at = cell.mapToGlobal(mouse.x, mouse.y);
+                                TrayItems.openOwnMenu(item, at.x, at.y);
+                            }
                             root.dismissRequested();
                             return;
                         }
-
-                        // Some items expose no menu at all. Genesis answers
-                        // that with nothing, and so does this -- the flyout
-                        // stays up, since nothing happened.
-                        if (!item.hasMenu)
-                            return;
 
                         // WINDOW coordinates, deliberately. Genesis maps its
                         // icon to null and uses the result as a screen x

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# tray-context-menu -- ask a tray icon to open its own context menu.
+#
+#   tray-context-menu ID [X Y]
+#
+# ID is the item's StatusNotifierItem `Id` property (SystemTrayItem.id in
+# Quickshell); X and Y are where the click happened, in screen coordinates.
+#
+# WHY THIS EXISTS. A tray item normally publishes its menu over D-Bus
+# (com.canonical.dbusmenu, the `Menu` property) and the bar draws it. Wine's
+# tray icons -- every Windows program running under Wine or Proton, HoYoPlay
+# among them -- publish no menu at all: Windows programs draw their own menus,
+# so win32u only implements the `ContextMenu(x, y)` method, which forwards the
+# right click to the program. Quickshell 0.3.2 has no binding for that method
+# (SystemTrayItem.display() needs a dbusmenu and gives up without one), so the
+# bar calls this instead when an item has no menu.
+#
+# WHY BY ID. Quickshell does not tell QML which bus name an item lives on, so
+# this looks it up in the watcher's list -- the watcher being Quickshell
+# itself, which is why the list is never out of date.
+
+set -euo pipefail
+
+if (( $# != 1 && $# != 3 )); then
+    echo "usage: tray-context-menu ID [X Y]" >&2
+    exit 2
+fi
+
+id=$1
+x=${2:-0}
+y=${3:-0}
+
+watcher=org.kde.StatusNotifierWatcher
+items=$(busctl --user --json=short get-property "$watcher" /StatusNotifierWatcher \
+    "$watcher" RegisteredStatusNotifierItems | jq -r '.data[]')
+
+# Each entry is "<bus name><object path>", e.g. ":1.1283/StatusNotifierItem":
+# the bus name never holds a slash, so the first one starts the path.
+while IFS= read -r entry; do
+    [[ -n $entry ]] || continue
+    service=${entry%%/*}
+    path=/${entry#*/}
+    item_id=$(busctl --user --json=short get-property "$service" "$path" \
+        org.kde.StatusNotifierItem Id 2>/dev/null | jq -r '.data') || continue
+    if [[ $item_id == "$id" ]]; then
+        exec busctl --user call "$service" "$path" org.kde.StatusNotifierItem \
+            ContextMenu ii "$x" "$y"
+    fi
+done <<< "$items"
+
+echo "tray-context-menu: no tray item with id '$id'" >&2
+exit 1
