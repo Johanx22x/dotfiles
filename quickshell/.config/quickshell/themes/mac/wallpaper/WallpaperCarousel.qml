@@ -16,6 +16,12 @@ import "../components"
 // Enter on a Workshop result downloads it and puts it on, and the carousel
 // comes back to the collection with the new one in the middle. What is found
 // and downloaded is WorkshopState's; this file only draws it.
+//
+// FOUR LAYOUTS, chosen under the gear at the top right or in the settings:
+// the strip of slices, drawn here, and a grid, a tilted grid and a honeycomb,
+// drawn by Board.qml. The gear also holds the rotation of the wallpaper, which
+// is WallpaperRotation's. The strip is a ring when it shows the collection; the
+// others are read row by row and stop at their ends.
 PanelWindow {
     id: root
 
@@ -34,6 +40,15 @@ PanelWindow {
     readonly property int count: root.list.length
 
     property bool filtersOpen: false
+    property bool settingsOpen: false
+
+    // The layout is the theme's `carousel` option. "slices" is the strip.
+    readonly property string layout: Mac.carouselLayout
+    readonly property bool gridded: root.layout !== "slices"
+    // Up and down move a row on a board, and one step on the strip.
+    readonly property int rowStep: root.gridded ? board.columns : 1
+    // The strip's place may be past the end of the ring; a board's may not.
+    onLayoutChanged: root.jump(root.count > 0 ? (root.place % root.count + root.count) % root.count : 0)
     property string toast: ""
     // A download that finished: the path to show once the library has it.
     property string pendingPath: ""
@@ -59,7 +74,7 @@ PanelWindow {
     function indexAt(place: int): int {
         if (root.count === 0)
             return -1;
-        if (root.workshop)
+        if (root.workshop || root.gridded)
             return place >= 0 && place < root.count ? place : -1;
         return (place % root.count + root.count) % root.count;
     }
@@ -67,11 +82,11 @@ PanelWindow {
     function go(place: int): void {
         if (root.count === 0)
             return;
-        if (root.workshop) {
+        if (root.workshop || root.gridded)
             place = Math.max(0, Math.min(root.count - 1, place));
-            if (place >= root.count - 4)
-                WorkshopState.more();
-        }
+        // Another page of results before the last row is reached.
+        if (root.workshop && place >= root.count - Math.max(4, 2 * root.rowStep))
+            WorkshopState.more();
         root.place = place;
         glide.to = place;
         glide.restart();
@@ -117,7 +132,9 @@ PanelWindow {
 
     // Escape, from the innermost thing outwards.
     function back(): void {
-        if (root.filtersOpen)
+        if (root.settingsOpen)
+            root.settingsOpen = false;
+        else if (root.filtersOpen)
             root.filtersOpen = false;
         else if (WorkshopState.needsLogin)
             WorkshopState.needsLogin = false;
@@ -128,6 +145,16 @@ PanelWindow {
         else
             WallpaperState.close();
     }
+
+    // Ctrl + comma, from wherever the keyboard is: the gear at the top right.
+    function shortcut(event: var): void {
+        if (event.key === Qt.Key_Comma && (event.modifiers & Qt.ControlModifier)) {
+            root.settingsOpen = !root.settingsOpen;
+            event.accepted = true;
+        }
+    }
+
+    readonly property string arrows: root.gridded ? "← → ↑ ↓" : "← →"
 
     function size(bytes: real): string {
         return bytes >= 1024 * 1048576 ? `${(bytes / 1073741824).toFixed(1)} GiB`
@@ -217,10 +244,14 @@ PanelWindow {
     onVisibleChanged: {
         if (!root.visible) {
             root.filtersOpen = false;
+            root.settingsOpen = false;
             return;
         }
         root.mode = "collection";
         root.jump(WallpaperLibrary.currentIndex);
+        // The rotation can have moved since the last look: from a terminal,
+        // from the settings, or by the timer itself. Two short processes.
+        WallpaperRotation.probe();
         ground.forceActiveFocus();
         appear.restart();
     }
@@ -240,6 +271,12 @@ PanelWindow {
     // The folder changed under the open picker.
     Connections {
         target: WallpaperLibrary
+
+        // The timer moves with every change of wallpaper.
+        function onCurrentPathChanged(): void {
+            if (root.settingsOpen)
+                WallpaperRotation.probe();
+        }
 
         function onEntriesChanged(): void {
             if (!WallpaperState.isOpen || root.workshop)
@@ -337,7 +374,9 @@ PanelWindow {
         acceptedButtons: Qt.AllButtons
         focus: true
         onClicked: {
-            if (root.filtersOpen)
+            if (root.settingsOpen)
+                root.settingsOpen = false;
+            else if (root.filtersOpen)
                 root.filtersOpen = false;
             else
                 WallpaperState.close();
@@ -345,9 +384,10 @@ PanelWindow {
 
         Keys.onEscapePressed: root.back()
         Keys.onLeftPressed: root.go(root.place - 1)
-        Keys.onUpPressed: root.go(root.place - 1)
+        Keys.onUpPressed: root.go(root.place - root.rowStep)
         Keys.onRightPressed: root.go(root.place + 1)
-        Keys.onDownPressed: root.go(root.place + 1)
+        Keys.onDownPressed: root.go(root.place + root.rowStep)
+        Keys.onPressed: event => root.shortcut(event)
         Keys.onReturnPressed: root.apply(false)
         Keys.onEnterPressed: root.apply(false)
         Keys.onTabPressed: root.switchTo("workshop")
@@ -365,7 +405,7 @@ PanelWindow {
                 if (turn === 0 || now - ground.stepped < 110)
                     return;
                 ground.stepped = now;
-                root.go(root.place + (turn < 0 ? 1 : -1));
+                root.go(root.place + (turn < 0 ? 1 : -1) * root.rowStep);
             }
         }
 
@@ -379,6 +419,7 @@ PanelWindow {
 
             property real rise: 0
 
+            visible: !root.gridded
             width: parent.width
             height: root.stripHeight
             y: root.stripTop + strip.rise
@@ -391,7 +432,7 @@ PanelWindow {
             // wallpaper while the strip moves, and takes the next one round
             // when it is out of sight at the far end.
             Repeater {
-                model: root.visible ? 13 : 0
+                model: root.visible && !root.gridded ? 13 : 0
 
                 Slice {
                     id: slice
@@ -429,13 +470,43 @@ PanelWindow {
             }
         }
 
+        // ---- the other layouts: many at once ----
+
+        Board {
+            id: board
+
+            visible: root.gridded && root.visible
+            anchors.fill: parent
+            layout: root.gridded ? root.layout : "grid"
+            list: root.list
+            chosen: root.chosen
+            unit: root.unit
+            density: root.modelData?.devicePixelRatio ?? 1
+            areaTop: head.y + head.height + 2 * root.unit
+            areaBottom: plate.y - 2 * root.unit
+            opacity: root.workshop && WorkshopState.searching ? 0.45 : 1
+            progressOf: entry => {
+                const download = WorkshopState.progress[entry?.id ?? ""];
+                return download && download.size > 0 ? download.received / download.size : download ? 0 : -1;
+            }
+            markerOf: entry => root.workshop ? (entry.downloaded ? "done" : "") : (entry.workshop ? "workshop" : "")
+            onPicked: index => {
+                if (index === root.chosen)
+                    root.apply(false);
+                else
+                    root.go(index);
+            }
+
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+        }
+
         // ---- above the strip: the tabs and, on the Workshop, the search ----
 
         Column {
             id: head
 
             x: Math.round((parent.width - width) / 2)
-            y: Math.round(root.stripTop - 2.4 * root.unit - height)
+            y: Math.round(root.gridded ? 2.2 * root.unit : root.stripTop - 2.4 * root.unit - height)
             spacing: 14
 
             Rectangle {
@@ -527,9 +598,9 @@ PanelWindow {
                         // the search is a few words, the results are the point.
                         Keys.onEscapePressed: root.back()
                         Keys.onLeftPressed: root.go(root.place - 1)
-                        Keys.onUpPressed: root.go(root.place - 1)
+                        Keys.onUpPressed: root.go(root.place - root.rowStep)
                         Keys.onRightPressed: root.go(root.place + 1)
-                        Keys.onDownPressed: root.go(root.place + 1)
+                        Keys.onDownPressed: root.go(root.place + root.rowStep)
                         Keys.onReturnPressed: event => root.apply((event.modifiers & Qt.ShiftModifier) !== 0)
                         Keys.onEnterPressed: event => root.apply((event.modifiers & Qt.ShiftModifier) !== 0)
                         Keys.onTabPressed: root.switchTo("collection")
@@ -538,6 +609,8 @@ PanelWindow {
                             if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier)) {
                                 root.filtersOpen = !root.filtersOpen;
                                 event.accepted = true;
+                            } else {
+                                root.shortcut(event);
                             }
                         }
 
@@ -698,7 +771,8 @@ PanelWindow {
             id: plate
 
             x: Math.round((parent.width - width) / 2)
-            y: Math.round(root.stripTop + root.stripHeight + 2.4 * root.unit)
+            y: Math.round(root.gridded ? hints.y - height - 1.6 * root.unit
+                : root.stripTop + root.stripHeight + 2.4 * root.unit)
             width: Math.min(caption.implicitWidth + 34, parent.width - 28)
             height: caption.implicitHeight + 14
             radius: Math.min(20, height / 2)
@@ -751,18 +825,21 @@ PanelWindow {
 
         // What the keys do here, and the way to the other tab.
         Row {
+            id: hints
+
+            z: 4
             x: Math.round((parent.width - width) / 2)
             y: Math.round(root.screenHeight - height - 2.6 * root.unit)
             spacing: 22
 
             Repeater {
                 model: root.workshop
-                    ? [["← →", "Browse"], ["Enter", "Download and put on"], ["Shift Enter", "Download only"],
-                       ["Ctrl F", "Filters"], ["Tab", "Collection"],
+                    ? [[root.arrows, "Browse"], ["Enter", "Download and put on"], ["Shift Enter", "Download only"],
+                       ["Ctrl F", "Filters"], ["Ctrl ,", "Settings"], ["Tab", "Collection"],
                        ["Esc", WorkshopState.downloading !== "" && root.downloadOf ? "Cancel the download" : "Close"]]
-                    : [["← →", "Browse"], ["Enter", "Put on"],
+                    : [[root.arrows, "Browse"], ["Enter", "Put on"],
                        ...(root.current?.workshop ? [["Del", "Remove"]] : []),
-                       ["Tab", "Find more on the Workshop"], ["Esc", "Close"]]
+                       ["Ctrl ,", "Settings"], ["Tab", "Find more on the Workshop"], ["Esc", "Close"]]
 
                 Row {
                     id: hint
@@ -784,6 +861,32 @@ PanelWindow {
                     }
                 }
             }
+        }
+
+        // ---- the gear, top right: rotation and layout ----
+
+        RoundButton {
+            id: gear
+
+            z: 7
+            x: parent.width - width - 1.6 * root.unit
+            y: Math.round(2.2 * root.unit)
+            width: 44
+            height: 44
+            symbol: "gear"
+            symbolSize: 20
+            fill: Qt.rgba(13 / 255, 14 / 255, 18 / 255, 0.62)
+            hoverFill: Qt.rgba(40 / 255, 42 / 255, 50 / 255, 0.8)
+            border.width: 1
+            border.color: root.settingsOpen ? Theme.primary : Mac.edge
+            onClicked: root.settingsOpen = !root.settingsOpen
+        }
+
+        CarouselSettings {
+            visible: root.settingsOpen
+            z: 7
+            x: gear.x + gear.width - width
+            y: gear.y + gear.height + 10
         }
 
         // ---- a download finished ----

@@ -23,6 +23,7 @@ Singleton {
     readonly property bool dockBounces: Themes.option("dockBounces") !== false
     readonly property string widgetStyle: Themes.option("widgets") ?? "glass"
     readonly property int widgetSize: Themes.option("widgetSize") ?? 128
+    readonly property string carouselLayout: Themes.option("carousel") ?? "slices"
 
     // The strip a dock keeps for itself: the plate, the gap under it and the
     // gap above it.
