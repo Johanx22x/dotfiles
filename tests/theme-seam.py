@@ -10,7 +10,8 @@ reads the settings model now, where a theme has nothing to add.
 
 THE CORE DRAWS NOTHING, which is the sentence the rest hangs from. No file outside a
     theme may build an item that puts something on screen. The core has two windows of
-    its own, both transparent: the popout's and the one that catches clicks.
+    its own, both transparent: the popout's and the one that catches clicks. The one
+    exception is named in DRAWS_ANYWAY, with its reason.
 
 RULE 4 -- a theme reads `row`, it never writes to it.
     A theme that assigns to `row.checked` has taken a decision the call site
@@ -61,6 +62,11 @@ NO_INPUT = {
 DRAWS = re.compile(r"\b(Rectangle|Text|TextEdit|TextInput|Image|AnimatedImage|"
                    r"IconImage|BorderImage|Canvas|Shape|ClippingRectangle|"
                    r"MultiEffect|VideoOutput|Gradient)\s*\{")
+
+# The core files that may draw. Every entry needs a reason, like NO_INPUT's.
+DRAWS_ANYWAY = {
+    "modules/lock/LockFallback.qml": "a lock whose theme failed must say it is a lock",
+}
 
 HANDLERS = ("MouseArea", "TapHandler", "HoverHandler", "DragHandler",
             "PointHandler", "cursorShape")
@@ -142,7 +148,7 @@ def main() -> int:
             continue
         core += 1
         found = sorted({m.group(1) for m in DRAWS.finditer(code(REPO / line))})
-        if found:
+        if found and not line.endswith(tuple(DRAWS_ANYWAY)):
             fail(f"{line} draws {', '.join(found)} -- that is a theme's to do")
             failures += 1
     if core < 50:
@@ -161,7 +167,7 @@ def main() -> int:
     if failures == 0:
         note(f"{len(themes)} theme(s), {swept} file(s): rules 4 and 7's "
              f"absences all kept ({checked_absences} absence(s) checked), and "
-             f"none of the core's {core} files draws anything")
+             f"{core - len(DRAWS_ANYWAY)} of the core's {core} files draw nothing")
 
     return 1 if failures else 0
 

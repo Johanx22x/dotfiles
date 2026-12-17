@@ -38,10 +38,13 @@
 
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import QtQml
+import QtQuick
 import qs.modules
 import qs.modules.bar
 import qs.modules.clock
+import qs.modules.lock
 import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.recorder
@@ -392,6 +395,43 @@ ShellRoot {
         ThemeSurface {
             file: "desktop/Desktop.qml"
             optional: "desktop"
+        }
+    }
+
+    // The lock screen. The core owns the lock, the keys and the password check,
+    // and the theme only draws what LockState says.
+    WlSessionLock {
+        locked: LockState.locked
+
+        WlSessionLockSurface {
+            id: lockSurface
+
+            color: "black"
+
+            LockKeys {
+                anchors.fill: parent
+            }
+
+            // The surface exists before it has a screen, and a theme is handed its
+            // screen once, when it is built: built too early, it never draws.
+            Loader {
+                id: lockDrawing
+
+                anchors.fill: parent
+                active: lockSurface.screen !== null
+
+                sourceComponent: ThemeSurface {
+                    file: "lock/LockScreen.qml"
+                    action: "lock"
+                    optional: "lock"
+                    modelData: lockSurface.screen
+                }
+            }
+
+            LockFallback {
+                anchors.centerIn: parent
+                visible: lockDrawing.item !== null && lockDrawing.item.status !== Loader.Ready
+            }
         }
     }
 

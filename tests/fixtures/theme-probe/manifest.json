@@ -10,11 +10,13 @@
         "launcher": {},
         "powermenu": {},
         "cheatsheet": {},
-        "wallpaper": {}
+        "wallpaper": {},
+        "lock": {}
     },
     "surfaces": [
         "dock",
-        "desktop"
+        "desktop",
+        "lock"
     ],
     "options": [
         {
