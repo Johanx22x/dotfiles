@@ -25,6 +25,13 @@ Item {
     property string marker: ""
     // How far the tile is from the chosen one, 0 for it; the far ones fade.
     property real dim: 0
+    // Whether the ones not chosen are darkened at all.
+    property bool shaded: true
+    // The size the pictures are decoded at, in pixels. NOT bound to the tile's
+    // own width: the chosen one grows, and an Image whose sourceSize moves on
+    // every frame of that animation decodes its file again on every frame and
+    // is blank while it does. The board hands in the largest the tile gets.
+    property size textureSize: Qt.size(root.width * root.density, root.height * root.density)
     signal picked
 
     // The thumbnail may not have been made yet, and then the picture does.
@@ -78,7 +85,7 @@ Item {
 
             anchors.fill: parent
             source: root.entry ? (root.thumbFailed ? root.entry.fullUrl : root.entry.thumbUrl) : ""
-            sourceSize: root.thumbFailed ? Qt.size(root.width * root.density, root.height * root.density) : undefined
+            sourceSize: root.thumbFailed ? root.textureSize : undefined
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             onStatusChanged: if (thumb.status === Image.Error && !root.thumbFailed
@@ -89,7 +96,7 @@ Item {
         Image {
             anchors.fill: parent
             source: root.settled ? (root.entry?.fullUrl ?? "") : ""
-            sourceSize: Qt.size(root.width * root.density, root.height * root.density)
+            sourceSize: root.textureSize
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             opacity: status === Image.Ready ? 1 : 0
@@ -120,7 +127,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "#000000"
-            opacity: root.chosen ? 0 : Math.min(0.55, 0.18 + 0.09 * root.dim)
+            opacity: root.chosen || !root.shaded ? 0 : Math.min(0.55, 0.18 + 0.09 * root.dim)
 
             Behavior on opacity { NumberAnimation { duration: 200 } }
         }

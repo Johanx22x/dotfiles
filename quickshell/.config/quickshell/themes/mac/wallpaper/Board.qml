@@ -13,8 +13,11 @@ import qs.themes.mac
 // which keeps the six neighbours of a hexagon one or two keys away.
 //
 // ONLY THE ROWS ON SCREEN ARE MADE. A fixed set of tiles is laid over the rows
-// around `shownRow`, and each takes the wallpaper of whatever cell it is over,
-// the way the strip's thirteen slices do.
+// around `shownRow`, and EACH TILE KEEPS ITS ROW while the board moves: when a
+// row scrolls out at one end, its tiles take the row coming in at the other,
+// the way the strip's thirteen slices do. Handing every tile the next row at
+// once, as this did at first, made the whole board reload its pictures on each
+// step, and it went black for a moment.
 Item {
     id: root
 
@@ -38,23 +41,24 @@ Item {
 
     // ---- the cell ----
 
-    readonly property real cellWidth: root.unit * (root.hex ? 13.4 : root.tilted ? 8.6 : 13.5)
+    readonly property real cellWidth: root.unit * (root.hex ? 12.9 : root.tilted ? 8.6 : 13.5)
     readonly property real cellHeight: root.hex ? root.cellWidth * 0.866 : root.cellWidth * 9 / 16
-    readonly property real gap: root.unit * (root.hex ? 0.95 : root.tilted ? 0.75 : 1.3)
-    // From one column to the next. Hexagons interlock, so theirs is three
-    // quarters of a cell.
-    readonly property real columnStep: root.hex ? 0.75 * root.cellWidth + root.gap : root.cellWidth + root.gap
-    readonly property real rowStep: root.cellHeight + root.gap
+    readonly property real gap: root.unit * (root.tilted ? 0.75 : 1.3)
+    // THE HONEYCOMB IS LOOSE, NOT TIGHT. Its cells do not interlock edge to
+    // edge: a column is 0.88 of a cell from the next and a cell is 1.12 of its
+    // height from the one below, so a thin, even seam of the wallpaper behind
+    // runs round every one. That is the look it was asked to have.
+    readonly property real columnStep: root.hex ? 0.88 * root.cellWidth : root.cellWidth + root.gap
+    readonly property real rowStep: root.hex ? 1.12 * root.cellHeight : root.cellHeight + root.gap
 
-    // As many columns as fit whole. The tilted floor is laid out at half size
-    // and scaled up once turned (see `plane`), so it fits a fixed seven.
+    // As many columns as fit whole. The honeycomb has as many as it takes to
+    // run off both sides of the screen, and slides sideways to show a chosen
+    // one at an edge. The tilted floor is laid out at half size and scaled up
+    // once turned (see `plane`), so it fits a fixed seven.
     readonly property int columns: root.tilted ? 7
-        : Math.max(2, Math.floor((root.width - 8 * root.unit - (root.hex ? 0.25 * root.cellWidth : 0) + root.gap) / root.columnStep))
+        : root.hex ? Math.ceil(root.width / root.columnStep) + 1
+        : Math.max(2, Math.floor((root.width - 8 * root.unit + root.gap) / root.columnStep))
     readonly property int rows: Math.max(1, Math.ceil(root.count / root.columns))
-
-    // Each column of the honeycomb a little out of line, so it reads as cells
-    // somebody stacked and not as a printed pattern. In units, fixed.
-    readonly property var drift: [0, 2.6, -1.4, 3.6, 0.6, -2.0, 2.3, -0.8, 3.1, 0.3, -1.7, 2.0]
 
     readonly property int chosenRow: root.chosen >= 0 ? Math.floor(root.chosen / root.columns) : 0
     readonly property int chosenColumn: root.chosen >= 0 ? root.chosen % root.columns : 0
@@ -79,8 +83,18 @@ Item {
         return first + (root.fitRows - 1) / 2;
     }
     property real shownRow: root.targetRow
-    // Only the floor scrolls sideways, to keep the chosen tile in the middle.
-    property real shownColumn: root.tilted ? root.chosenColumn : (root.columns - 1) / 2
+    // The floor scrolls sideways to keep the chosen tile in the middle; the
+    // honeycomb only as far as it takes to have the chosen cell whole on screen.
+    readonly property real targetColumn: {
+        const middle = (root.columns - 1) / 2;
+        if (root.tilted)
+            return root.chosenColumn;
+        if (!root.hex)
+            return middle;
+        const room = (root.width / 2 - root.cellWidth / 2 - 1.5 * root.unit) / root.columnStep;
+        return Math.max(root.chosenColumn - room, Math.min(root.chosenColumn + room, middle));
+    }
+    property real shownColumn: root.targetColumn
 
     Behavior on shownRow {
         NumberAnimation { duration: 450; easing.type: Easing.Bezier; easing.bezierCurve: Mac.easeOut }
@@ -90,8 +104,11 @@ Item {
         NumberAnimation { duration: 450; easing.type: Easing.Bezier; easing.bezierCurve: Mac.easeOut }
     }
 
-    // Rows above and below the one in the middle that get tiles.
-    readonly property int reach: root.tilted ? 4 : Math.ceil(root.height / root.rowStep / 2) + 1
+    // Rows above and below the one in the middle that get tiles. Enough that
+    // the row a tile is handed when it wraps round is out of sight: off the
+    // screen for the flat layouts, and on the floor past where its fade ends
+    // (`opacity` below), or it would be seen loading, dark, at the far edge.
+    readonly property int reach: root.tilted ? 6 : Math.ceil(root.height / root.rowStep / 2) + 1
 
     // Where a cell's top left corner goes, in the coordinates of `plane`.
     function cellX(column: int): real {
@@ -101,8 +118,7 @@ Item {
     function cellY(row: real, column: int): real {
         const middle = root.tilted ? plane.height / 2 : (root.bandTop + root.bandBottom) / 2;
         const stagger = root.hex && column % 2 === 1 ? root.rowStep / 2 : 0;
-        const nudge = root.hex ? root.drift[column % root.drift.length] * root.unit : 0;
-        return middle + (row - root.shownRow) * root.rowStep - root.cellHeight / 2 + stagger + nudge;
+        return middle + (row - root.shownRow) * root.rowStep - root.cellHeight / 2 + stagger;
     }
 
     // THE FLOOR. Turned about the vertical axis and then tipped back, which is
@@ -171,7 +187,12 @@ Item {
 
                 readonly property int column: slot.index % root.columns
                 readonly property int band: Math.floor(slot.index / root.columns)
-                readonly property int row: Math.round(root.shownRow) - root.reach + slot.band
+                // The rows on screen run from `first`; this tile has the one of
+                // them that is its band, counted round, so it only changes when
+                // that row leaves the screen.
+                readonly property int span: 2 * root.reach + 1
+                readonly property int first: Math.round(root.shownRow) - root.reach
+                readonly property int row: slot.first + ((slot.band - slot.first) % slot.span + slot.span) % slot.span
                 readonly property int cell: slot.row * root.columns + slot.column
                 readonly property var entry: slot.row >= 0 && slot.cell < root.count ? root.list[slot.cell] : null
                 readonly property bool chosen: slot.cell === root.chosen
@@ -188,7 +209,7 @@ Item {
                 width: root.cellWidth
                 height: root.cellHeight
                 z: slot.chosen ? 10 : 1
-                opacity: root.tilted ? Math.max(0, Math.min(1, 1.4 - 0.22 * slot.away))
+                opacity: root.tilted ? Math.max(0, Math.min(1, 1.5 - 0.27 * slot.away))
                     : Math.max(0, 1 - 3 * slot.outside)
 
                 // The accent around the chosen one: a ring for a card, a larger
@@ -206,7 +227,7 @@ Item {
                 HexShape {
                     visible: slot.chosen && root.hex
                     anchors.fill: tile
-                    anchors.margins: -root.unit * 0.55
+                    anchors.margins: -root.unit * 0.22
                     color: Theme.primary
                 }
 
@@ -215,7 +236,7 @@ Item {
 
                     // The chosen one grows, and on the floor rises towards the
                     // eye, which on a tipped plane is up and to the left.
-                    readonly property real grow: slot.chosen ? (root.hex ? 1.2 : 1.1) : 1
+                    readonly property real grow: slot.chosen ? (root.hex ? 1.06 : 1.1) : 1
 
                     width: slot.width * tile.grow
                     height: slot.height * tile.grow
@@ -224,9 +245,15 @@ Item {
                     entry: slot.entry
                     chosen: slot.chosen
                     density: root.density * (root.tilted ? 2 : 1)
+                    // At the size it has when chosen, so growing into it
+                    // decodes nothing again.
+                    textureSize: Qt.size(Math.ceil(slot.width * 1.1 * tile.density), Math.ceil(slot.height * 1.1 * tile.density))
                     shape: root.hex ? "hex" : "rect"
                     radius: root.unit * (root.tilted ? 0.5 : 0.8)
                     dim: slot.away
+                    // Every cell of the comb at full strength, as in the
+                    // picture it was drawn from; the accent says which one.
+                    shaded: !root.hex
                     progress: slot.entry ? root.progressOf(slot.entry) : -1
                     marker: slot.entry ? root.markerOf(slot.entry) : ""
                     onPicked: root.picked(slot.cell)

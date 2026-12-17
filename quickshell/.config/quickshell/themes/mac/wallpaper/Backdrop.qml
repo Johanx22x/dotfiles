@@ -3,7 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// The chosen wallpaper, blurred and dark, behind everything. Two of them, so
+// The chosen wallpaper, blurred and dark -- or nearly as it is, when `sharp` --
+// behind everything. Two of them, so
 // that one fades in over the other.
 //
 // Blurred at a sixth of the size and stretched, like the glass: there is no
@@ -13,6 +14,9 @@ Rectangle {
 
     property var entry: null
     property int front: 0
+    // The wallpaper as it is, barely softened and barely darkened, for a layout
+    // whose seams are meant to show it.
+    property bool sharp: false
 
     color: "#08090d"
     clip: true
@@ -70,7 +74,7 @@ Rectangle {
             property var entry: null
             property bool thumbFailed: false
             readonly property bool ready: picture.status === Image.Ready
-            readonly property int division: 6
+            readonly property int division: root.sharp ? 2 : 6
 
             anchors.fill: parent
             z: root.front === sheet.index ? 1 : 0
@@ -102,7 +106,7 @@ Rectangle {
                 autoPaddingEnabled: false
                 blurEnabled: true
                 blurMax: 16
-                blur: 0.8
+                blur: root.sharp ? 0.1 : 0.8
                 layer.enabled: true
                 layer.smooth: true
             }
@@ -113,6 +117,6 @@ Rectangle {
         anchors.fill: parent
         z: 2
         color: "#000000"
-        opacity: 0.5
+        opacity: root.sharp ? 0.15 : 0.5
     }
 }
