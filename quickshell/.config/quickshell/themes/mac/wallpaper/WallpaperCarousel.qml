@@ -412,6 +412,7 @@ PanelWindow {
         Backdrop {
             anchors.fill: parent
             entry: root.visible ? root.current : null
+            sharp: root.layout === "honeycomb"
         }
 
         Item {
