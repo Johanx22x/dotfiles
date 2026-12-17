@@ -111,8 +111,8 @@ Item {
                 return;
             root.ghost.visible = true;
             const d = root.desktop;
-            const c = Math.round((root.x - d.left) / d.pitch);
-            const r = Math.round((root.y - d.top) / d.pitch);
+            const c = Math.round((root.x - d.left) / d.pitchX);
+            const r = Math.round((root.y - d.top) / d.pitchY);
             if (!DesktopWidgets.fits(DesktopWidgets.others(d.key, root.number, d.columns, d.rows), root.size, c, r, d.columns, d.rows))
                 return;
             column = c;
