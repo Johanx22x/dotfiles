@@ -305,6 +305,13 @@ PanelWindow {
         menu.visible = true;
     }
 
+    // True when there was one to close: that click is spent on it.
+    function closeMenu(): bool {
+        const open = menu.visible;
+        menu.close();
+        return open;
+    }
+
     Connections {
         target: Surfaces
 
@@ -317,6 +324,9 @@ PanelWindow {
         window: root
         targetScreen: root.modelData
         active: menu.visible
+        // The catcher is mapped over the dock and took the clicks meant for the
+        // menu. Inside this window the dock closes the menu by itself.
+        passthrough: Qt.rect(0, (root.modelData?.height ?? 0) - root.height, root.screenWidth, root.height)
         onDismissed: menu.close()
     }
 
