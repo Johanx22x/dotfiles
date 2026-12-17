@@ -29,6 +29,7 @@ import Quickshell.Io
 import QtQuick
 import qs.modules.cheatsheet
 import qs.modules.launcher
+import qs.modules.lock
 import qs.modules.powermenu
 import qs.modules.wallpaper
 
@@ -57,6 +58,7 @@ Singleton {
         case "powermenu":  PowerMenuState.toggle(); break;
         case "cheatsheet": CheatsheetState.toggle(); break;
         case "wallpaper":  WallpaperState.toggle(); break;
+        case "lock":       LockState.lock(); break;
         default:
             if (Panels.canOpen(action))
                 Panels.toggle(action);

@@ -4,6 +4,7 @@
     "powermenu":     { "title": "Shell: power menu",            "keys": ["Mod+Shift+Escape"] },
     "cheatsheet":    { "title": "Shell: this cheatsheet",       "keys": ["Mod+Slash", "Mod+Minus"] },
     "wallpaper":     { "title": "Look: choose a wallpaper",     "keys": ["Mod+Shift+W"] },
+    "lock":          { "title": "Shell: lock the screen",       "keys": ["Mod+L"] },
     "dashboard":     { "title": "Shell: open the dashboard",    "keys": ["Mod+D"] },
     "notifications": { "title": "Shell: notification history",  "keys": ["Mod+Shift+N"] }
 }

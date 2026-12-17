@@ -356,9 +356,10 @@ declare -A BASELINE=(
     # and a budget covering those three would hide the next one anywhere else.
     #
     # --- the shell tree, themes excluded: 115 warnings -----------------------
-    # 14 since the shelf: ShelfState reads its own file, the shape NotificationState
-    # already has.
-    [shell:unqualified]=14
+    # 15 since the shelf and the lock: six are ShelfState reading its own file, the
+    # shape NotificationState already has, and one is shell.qml handing the lock its
+    # screen from inside a Component.
+    [shell:unqualified]=15
     [shell:signal-handler-parameters]=0
     # One of these is Connectivity.qml: Quickshell does not export BluetoothAdapter.
     # and one more FileViewAdapter, the shelf's.
@@ -368,8 +369,9 @@ declare -A BASELINE=(
     # two more reads of an ObjectModel's `values` are visible to the linter, which
     # does not know the property. A hundred [unqualified] went the other way. 35 since
     # Connectivity, Batteries and Track read those lists: the same reads, that the
-    # themes used to make one by one.
-    [shell:missing-property]=35
+    # themes used to make one by one. 36 with the lock: `status` of a Loader held by
+    # another Loader, whose item is a plain QObject to the linter.
+    [shell:missing-property]=36
     [shell:incompatible-type]=1
     [shell:redundant-optional-chaining]=7
     [shell:unused-imports]=0
