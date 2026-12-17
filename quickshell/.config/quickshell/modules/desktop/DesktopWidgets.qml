@@ -27,7 +27,8 @@ Singleton {
         { kind: "timer",     title: "Timer",     sizes: ["S"],      glyph: Icons.timerSand },
         { kind: "shelf",     title: "Shelf",     sizes: ["M"],      glyph: Icons.folderImage },
         { kind: "capture",   title: "Capture",   sizes: ["M"],      glyph: Icons.record },
-        { kind: "updates",   title: "Updates",   sizes: ["S"],      glyph: Icons.update }
+        { kind: "updates",   title: "Updates",   sizes: ["S"],      glyph: Icons.update },
+        { kind: "github",    title: "GitHub",    sizes: ["M", "L", "S"], glyph: Icons.terminal }
     ]
 
     function describe(kind: string): var {
