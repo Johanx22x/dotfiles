@@ -220,7 +220,7 @@ PanelWindow {
     // IT NO LONGER HAS TO BE KEPT IN STEP BY HAND. It did, and this comment
     // used to say so: the Text inside BindRow spelled out `Theme.fontSize - 1.5`
     // for itself and the two were the same face only for as long as somebody
-    // remembered to change both. With the cap drawn by components/Chip.qml the
+    // remembered to change both. With the cap drawn by widgets/Chip.qml the
     // font travels -- this one, whole, through BindRow's `chipFont` to the
     // chip's `labelFont` -- so the face that is measured and the face that is
     // drawn are one value. The same arrangement the keybinds settings page

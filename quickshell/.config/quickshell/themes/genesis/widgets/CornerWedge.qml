@@ -1,48 +1,17 @@
-// How genesis carves a corner. The public half -- the three properties, and
-// why the BOX is the host's while the curve is not -- is components/CornerWedge.qml.
-//
-// WHY IT IS A MASKED RECTANGLE AND NOT A Shape
-// The obvious implementation is QtQuick.Shapes: two lines and an arc. It was
-// written that way first, and the arc came out visibly jagged. Measured, the
-// Shape's edge averaged 0.94 intermediate pixels per row against 5.25 for a
-// Rectangle's rounded corner -- five times worse. Neither `layer.samples`
-// (4x multisampling) nor a 4x supersampled layer texture fixed it; the second
-// made it worse.
-//
-// So the curve is not drawn as a path at all. It is a plain square with a
-// CIRCLE punched out of it, and that circle is a Rectangle with
-// `radius: width / 2` -- exactly the case Qt's documentation says gets
-// antialiased without multisampling. The subtraction is an inverted opacity
-// mask.
-//
-// The geometry is written once for the top-left orientation and rotated into
-// the other three. THE ROTATION IS ON THIS SIDE AND NOT ON THE FACADE, which
-// is a fact about how this file happens to write its geometry rather than
-// anything a caller asked for: a theme that drew all four orientations out
-// longhand would need no rotation at all. It is equivalent here because the
-// facade's box is square -- `radius` by `radius` -- and this item fills it, so
-// rotating the inner item about its centre covers exactly what rotating the
-// outer one did before the split.
-//
-// AND THIS IS THE ONE FILE IN THIS DIRECTORY THAT MAY BE EMPTY. A theme with
-// square screen corners and no fillets implements it by declaring `row` and
-// drawing nothing, and
-// nothing: no floor is missed, no height is lost and no layout moves, because
-// the facade keeps the box. See the null-implementation rule in README.md,
-// which this component is the reason for.
+// The piece that rounds an inside corner: a square with a quarter circle taken out.
 
 import QtQuick
 import QtQuick.Effects
-import qs.components
 
 Item {
     id: root
 
-    // The facade, handed in by its Loader as an initial property. See the note
-    // in this directory's ToggleRow.qml on why it is `required`, why it is
-    // typed rather than `var`, and why `CornerWedge` here is the facade and
-    // not this file.
-    required property CornerWedge row
+    property string corner: "topLeft"
+    property int radius: 16
+    property color fillColor: "black"
+
+    implicitWidth: root.radius
+    implicitHeight: root.radius
 
     // EXPLICIT RETURNS, AND THEY ARE NOT A TIDY-UP. This was a switch whose
     // cases were bare numbers -- `0; break;` -- and the angle arrived through
@@ -53,7 +22,7 @@ Item {
     // forms give 180, 90 and 270 for bottomRight, topRight and an unknown
     // corner, and both re-evaluate when `corner` changes.
     rotation: {
-        switch (root.row.corner) {
+        switch (root.corner) {
         case "topLeft":
             return 0;
         case "topRight":
@@ -70,7 +39,7 @@ Item {
         id: square
 
         anchors.fill: parent
-        color: root.row.fillColor
+        color: root.fillColor
 
         // Rendered into a texture for the effect below, never drawn directly.
         visible: false
@@ -90,8 +59,8 @@ Item {
         Rectangle {
             x: 0
             y: 0
-            width: root.row.radius * 2
-            height: root.row.radius * 2
+            width: root.radius * 2
+            height: root.radius * 2
             radius: width / 2
 
             // This is the antialiasing the whole component exists for.

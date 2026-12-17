@@ -4,9 +4,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs
-import qs.components
 import qs.modules.settings.model as Model
 import qs.themes.genesis.settings
+import "../widgets"
 
 Rectangle {
     id: root
@@ -114,7 +114,7 @@ Rectangle {
         visible: root.row.badge !== ""
         role: "badge"
 
-        name: root.row.badge
+        label: root.row.badge
         tone: Tones.of(root.row.badgeTone)
     }
 
@@ -232,7 +232,7 @@ Rectangle {
 
                 anchors.verticalCenter: parent?.verticalCenter
                 role: "key"
-                name: cap.modelData
+                label: cap.modelData
                 filled: cap.index === root.row.keys.length - 1
             }
         }

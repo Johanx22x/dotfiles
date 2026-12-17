@@ -131,6 +131,16 @@ Singleton {
         }
     }
 
+    // How loud a peak sounds, 0 to 1, for a level meter. PipeWire's peaks are linear
+    // and hearing is not: ordinary speech would not leave the first tick. -60 dB is
+    // the floor.
+    function loudness(peak: real): real {
+        if (peak <= 0)
+            return 0;
+
+        return Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60));
+    }
+
     // Without this PipeWire never binds the node and `audio` stays unpopulated,
     // so every call above would quietly do nothing and the volume would read 0
     // forever. See the same tracker in Island.qml and VolumeControl.qml -- the

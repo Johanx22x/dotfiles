@@ -1,36 +1,25 @@
-// ONE ITEM IN A MENU -- A MenuFlyoutItem.
-//
-// 32 TALL, AND THE MEASUREMENT IS WORTH THE SENTENCE. The Explorer context
-// menu in ref/contextmenu-explorer-dark.png has taller rows than this, and it
-// is not this control: the shell's context menu is its own thing. The menu
-// that opens INSIDE a Windows app is the flyout in
-// ref/settings-flyout-menu.jpg, where "Modify" and "Uninstall" sit 48 apart in
-// a 150% shot -- 32 apiece -- with their text 16 from the menu's left edge,
-// which is the four-pixel inset plus the item's own eleven.
-//
-// THE HIGHLIGHT IS INSET FOUR PIXELS FROM EACH SIDE OF THE MENU and the
-// separators are not: a MenuFlyoutSeparator runs wider than the backplates
-// above and below it, which is why the menu looks banded rather than striped.
-// The separator belongs to whatever draws the menu around these; what this
-// file owes it is the inset, so that the two do not line up.
-//
-// A CHECKED ITEM SHOWS ITS CHECK IN THE ICON COLUMN, which is what a
-// ToggleMenuFlyoutItem does -- the tick takes the icon's place rather than
-// sitting beside it.
+// One entry of a menu.
 
 import QtQuick
 import qs
-import qs.components
 import qs.themes.windows
 
 Item {
     id: root
 
-    required property MenuRow row
+    property string label: ""
+    property string glyph: ""
+    property string iconSource: ""
 
-    readonly property bool leading: root.row.checked
-        || root.row.glyph !== ""
-        || root.row.iconSource !== ""
+    // It opens another menu.
+    property bool trailing: false
+    property bool checked: false
+
+    signal activated
+
+    readonly property bool leading: root.checked
+        || root.glyph !== ""
+        || root.iconSource !== ""
 
     implicitHeight: Fluent.menuItemHeight
 
@@ -43,7 +32,7 @@ Item {
     implicitWidth: 2 * Fluent.menuItemInset + 2 * Fluent.controlPaddingH
         + (root.leading ? lead.width + 8 : 0)
         + word.implicitWidth
-        + (root.row.trailing ? chevron.implicitWidth : 0)
+        + (root.trailing ? chevron.implicitWidth : 0)
 
     Rectangle {
         id: plate
@@ -53,7 +42,7 @@ Item {
         anchors.rightMargin: Fluent.menuItemInset
 
         radius: Fluent.controlRadius
-        opacity: root.row.enabled ? 1 : Fluent.disabledOpacity
+        opacity: root.enabled ? 1 : Fluent.disabledOpacity
 
         color: {
             if (pointer.pressed)
@@ -76,8 +65,8 @@ Item {
             Image {
                 anchors.fill: parent
 
-                source: root.row.iconSource
-                visible: !root.row.checked && root.row.iconSource !== "" && status === Image.Ready
+                source: root.iconSource
+                visible: !root.checked && root.iconSource !== "" && status === Image.Ready
                 sourceSize.width: width
                 sourceSize.height: height
                 fillMode: Image.PreserveAspectFit
@@ -87,8 +76,8 @@ Item {
             Text {
                 anchors.centerIn: parent
 
-                visible: root.row.checked || (root.row.glyph !== "" && root.row.iconSource === "")
-                text: root.row.checked ? Icons.check : root.row.glyph
+                visible: root.checked || (root.glyph !== "" && root.iconSource === "")
+                text: root.checked ? Icons.check : root.glyph
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.glyphSmallSize
                 color: Theme.textOnSurface
@@ -103,7 +92,7 @@ Item {
             anchors.right: chevron.left
             anchors.verticalCenter: parent.verticalCenter
 
-            text: root.row.label
+            text: root.label
             elide: Text.ElideRight
             font.family: Theme.fontFamily
             font.pointSize: Fluent.bodySize
@@ -117,8 +106,8 @@ Item {
             anchors.rightMargin: Fluent.controlPaddingH
             anchors.verticalCenter: parent.verticalCenter
 
-            width: root.row.trailing ? implicitWidth : 0
-            visible: root.row.trailing
+            width: root.trailing ? implicitWidth : 0
+            visible: root.trailing
             text: Icons.chevronRight
             font.family: Theme.fontFamily
             font.pointSize: Fluent.glyphSmallSize
@@ -131,9 +120,9 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
 
-            enabled: root.row.enabled
+            enabled: root.enabled
 
-            onClicked: root.row.activated()
+            onClicked: root.activated()
         }
     }
 }

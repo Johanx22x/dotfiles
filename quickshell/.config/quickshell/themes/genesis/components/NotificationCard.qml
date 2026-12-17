@@ -29,18 +29,14 @@ import qs.components
 Rectangle {
     id: root
 
-    // The facade, handed in by its Loader as an initial property. See the note
-    // in this directory's ToggleRow.qml on why it is `required`, why it is
-    // typed rather than `var`, and why `NotificationCard` here is the facade
-    // and not this file.
+    // The core's half. See rule 1 in README.md in this directory.
     required property NotificationCard row
 
     // HOISTED, because the Repeater at the bottom is a delegate and rule 1's
     // checking stops at its edge -- `row.notification.actions` read from inside
     // it would be exactly as unchecked as `property var row` would have made
     // the whole file. Read once here, where the type is real, and the delegate
-    // binds to a local name. LevelMeter.qml in this directory does the same
-    // thing and says so in the same words.
+    // binds to a local name.
     readonly property var actions: root.row.notification.actions
 
     implicitHeight: layout.implicitHeight + Theme.groupPadding * 2

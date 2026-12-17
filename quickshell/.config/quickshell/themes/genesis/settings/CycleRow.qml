@@ -1,8 +1,8 @@
 
 import QtQuick
 import qs
-import qs.components
 import qs.modules.settings.model as Model
+import "../widgets"
 
 Rectangle {
     id: root

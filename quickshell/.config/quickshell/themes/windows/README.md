@@ -105,9 +105,6 @@ because a theme whose look is fixed must not keep asking which colours you
 want. Same for the transparency slider.
 
 ## WHAT IT WILL NOT BE ABLE TO DO
-
-- **Tray context menus stay genesis's.** `components/MenuView.qml` has no theme
-  half at all — it is a delegate end to end.
 - **The accent still comes from the wallpaper.** That is authentic — Windows'
   own default is "pick an accent colour from my background" — but it means a
   green wallpaper gives a green taskbar indicator, exactly as it would there.
@@ -122,9 +119,9 @@ warns is an InfoBar.
 
 ## READ NEXT
 
-`themes/genesis/components/README.md` — the seven rules, the leaf and slot
-patterns, and the empty-implementation pattern. They are not genesis's rules,
-they are the interface's, and this theme obeys them.
+`themes/genesis/components/README.md` — the four pieces a theme draws for
+the core, and the rules for them. They are not genesis's rules, they are the
+interface's. This theme's own buttons, sliders and menus are in `widgets/`.
 
 `Fluent.qml` — every Windows number that is not a colour, with its source at
 its line. Reach it with `import qs.themes.windows` and **never** `import ".."`:

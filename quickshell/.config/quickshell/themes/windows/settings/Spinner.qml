@@ -6,8 +6,8 @@
 
 import QtQuick
 import qs
-import qs.components
 import qs.themes.windows
+import "../widgets"
 
 Rectangle {
     id: root

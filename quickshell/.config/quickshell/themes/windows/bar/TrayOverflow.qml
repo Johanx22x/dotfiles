@@ -121,7 +121,7 @@ Item {
                     // the flyout -- which from a chair is exactly what a
                     // broken right-click looks like. The menu now goes the
                     // way genesis's tray menus go: through the bar's popout
-                    // and the host's MenuView, off the menu HANDLE the item
+                    // and TrayMenu, off the menu HANDLE the item
                     // publishes rather than a window it wants to own.
                     onClicked: mouse => {
                         const item = cell.modelData;

@@ -155,7 +155,7 @@ MANIFEST = "manifest.json"
 # Floors on the two greps. See the header: these are not a budget on the
 # interface, they are an assertion that the derivation still finds it.
 MIN_SURFACES = 5
-MIN_COMPONENTS = 8
+MIN_COMPONENTS = 4
 
 # And one under the kinds of settings row, which are read out of the model.
 MIN_KINDS = 15

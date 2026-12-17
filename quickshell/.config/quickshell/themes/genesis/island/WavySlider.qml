@@ -9,8 +9,7 @@
 //
 // THEIRS SUBCLASSES QtQuick.Controls' Slider AND THIS DOES NOT, and that is
 // the one thing here that is not a copy. This shell has no QtQuick.Controls
-// anywhere in it, on purpose -- components/VolumeSlider.qml says why, and it
-// is the same argument every time: a Controls Slider arrives with its own
+// anywhere in it, on purpose: a Controls Slider arrives with its own
 // style and getting it back to this palette costs more than drawing a bar.
 // Nothing visible rests on that choice; every number below is theirs, and the
 // wave is their component. What is dropped with the base class is the press

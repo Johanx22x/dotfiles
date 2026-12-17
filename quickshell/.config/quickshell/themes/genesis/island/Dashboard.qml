@@ -133,7 +133,6 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick
 import qs
-import qs.components
 import qs.modules.island
 // Relative, because this theme is loaded by path and does not name itself.
 // See the note beside the same pair of imports in bar/Bar.qml.
@@ -717,7 +716,7 @@ Item {
     // handed to a single MultiEffect, so the crossfade costs one more textured
     // quad and one more 96-pixel decode -- and NOT a second full-panel blur,
     // which is the one thing this design cannot afford to do twice. The
-    // hidden-Item-as-effect-source pair is components/CornerWedge.qml's, which
+    // hidden-Item-as-effect-source pair is widgets/CornerWedge.qml's, which
     // hands a composed subtree to a MultiEffect the same way.
     //
     // Assigned in a handler rather than by two bindings, because what is
@@ -832,7 +831,7 @@ Item {
 
             // Rendered into a texture for the effect below and never drawn
             // directly. Both halves are needed and they are the pair
-            // components/CornerWedge.qml already uses for this: `visible`
+            // widgets/CornerWedge.qml already uses for this: `visible`
             // keeps it off the screen, `layer.enabled` is what gives the
             // MultiEffect a texture of the composed subtree rather than of
             // one item.
@@ -1161,7 +1160,7 @@ Item {
 
                     // end-4's wavy slider, and the reason the panel's one
                     // curve is a curve: the played part is a travelling sine,
-                    // the rest a flat rail. See components/WavySlider.qml.
+                    // the rest a flat rail. See WavySlider.qml.
                     WavySlider {
                         Layout.fillWidth: true
 

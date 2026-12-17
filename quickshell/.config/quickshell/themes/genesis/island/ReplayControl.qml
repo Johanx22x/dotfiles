@@ -103,7 +103,7 @@ Item {
     // shipped size of 11 and 11.9 at 14, and the error moved with the setting.
     // Measured offscreen against this theme's own tokens, this face came back
     // 9.0 through Qt.font() and comes back 9.35 through the spelling below --
-    // the one a FontMetrics uses, the one components/Chip.qml in this theme
+    // the one a FontMetrics uses, the one widgets/Chip.qml in this theme
     // argues for at length, and the one mNoScreen further down has always had.
     //
     // THAT TRUNCATION WAS SELF-CONSISTENT, which is why it survived three

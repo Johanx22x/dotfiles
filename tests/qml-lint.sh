@@ -125,8 +125,8 @@
 # through a `var`, and the typed form names five of them by line. Every theme
 # is written to that rule, and the rule was enforced on exactly one theme.
 # Measured on this branch before the change: three misspelled reads were put
-# into the fixture's components/ToggleRow.qml with its `required property
-# ToggleRow row` left alone, and the sweep came back "306 warnings, none of
+# into the fixture's components/Popout.qml with its `required property
+# Popout row` left alone, and the sweep came back "306 warnings, none of
 # them new" and exited 0. Genesis was protected by its address.
 #
 # Discovery is now every directory with a manifest.json in it, which is what
@@ -312,7 +312,7 @@ declare -A BASELINE=(
     #
     # [confusing-expression-statement] and [id-shadows-member] rose too, and
     # those were resolved in the code rather than budgeted, the same way as in
-    # October: eight dependency reads now say `void`, and SettingsSection's
+    # October: eight dependency reads now say `void`, and a settings section's
     # Column is `rowColumn` instead of sharing the name of the property that
     # exposes it.
     #
@@ -356,10 +356,10 @@ declare -A BASELINE=(
     # and a budget covering those three would hide the next one anywhere else.
     #
     # --- the shell tree, themes excluded: 115 warnings -----------------------
-    [shell:unqualified]=14
+    [shell:unqualified]=8
     [shell:signal-handler-parameters]=0
     [shell:unresolved-type]=4
-    [shell:uncreatable-type]=3
+    [shell:uncreatable-type]=2
     # 29 and not 27 since the settings pages became a model: typed as they are now,
     # two more reads of an ObjectModel's `values` are visible to the linter, which
     # does not know the property. A hundred [unqualified] went the other way.
@@ -370,10 +370,10 @@ declare -A BASELINE=(
     [shell:duplicate-property-binding]=0
 
     # --- genesis: 155 warnings ----------------------------------------------
-    [genesis:unqualified]=121
+    [genesis:unqualified]=114
     [genesis:missing-property]=24
     [genesis:unresolved-type]=0
-    [genesis:uncreatable-type]=6
+    [genesis:uncreatable-type]=7
     [genesis:signal-handler-parameters]=0
     [genesis:redundant-optional-chaining]=1
 
@@ -397,7 +397,7 @@ declare -A BASELINE=(
 
     # ONE EXPRESSION STATEMENT, notifications/NotificationHistory.qml:71, left
     # with the finding above because it is in the same file and the same hand
-    # should look at both. The four in components/CornerWedge.qml were the
+    # should look at both. The four in widgets/CornerWedge.qml were the
     # other kind and are gone: bare `0; break;` arms of a switch, where the
     # angle arrived as ECMAScript's completion value. They are explicit
     # `return`s now. Note that qmllint flagged three of the four numbers and
@@ -457,7 +457,7 @@ declare -A BASELINE=(
     # a block does not help. That was MEASURED after the comment at the site
     # claimed it did: both forms produce the same two warnings at the same
     # line, because what cannot be resolved is `margins` itself.
-    [windows:unqualified]=47
+    [windows:unqualified]=45
 
     # FOUR READS THROUGH THE PICKER LOADER, all of them launcher/Launcher.qml
     # calling `move()` and `activate()` on a `Loader.item` typed QObject. The

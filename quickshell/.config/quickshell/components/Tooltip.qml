@@ -225,8 +225,7 @@ Item {
     // round -- height from the Loader -- the implicit height would be 0, the
     // first evaluation of the flip arithmetic would run against a note of no
     // height, and it would decide there was room below for something with no
-    // size. Read off the Loader and not off `Loader.item`, for the reason in
-    // ToggleRow's header.
+    // size. Read off the Loader and not off `Loader.item`, which has no type.
     implicitWidth: drawing.implicitWidth
     implicitHeight: drawing.implicitHeight
 
@@ -240,13 +239,11 @@ Item {
     // fix that a screenshot found and arithmetic did not. `z` orders an item
     // among its own SIBLINGS and nothing else, so 100 wins inside the row and
     // buys nothing outside it -- and everything outside it is stacked on the
-    // assumption that a note only ever hangs DOWNWARDS. SettingsSection gives
-    // its rows a descending z so that a note covers the rows BELOW it, and
-    // SettingsPage does the same to the sections for the same reason. Both
-    // comments say so in as many words. Flip the note and both work against
-    // it: the row above has the higher z, so it paints last, and its label
+    // assumption that a note only ever hangs DOWNWARDS. A list gives its rows a
+    // descending z so that a note covers the rows BELOW it. Flip the note and
+    // that works against it: the row above has the higher z, so it paints last, and its label
     // came through the middle of the note. Photographed on a probe holding
-    // three real SettingsSections -- the word "Filler" sat across the second
+    // three sections of the settings -- the word "Filler" sat across the second
     // line of a flipped note.
     //
     // So while a note is up AND flipped, every item between it and the
@@ -289,9 +286,7 @@ Item {
         NumberAnimation { duration: Theme.animDuration; easing.type: Easing.OutCubic }
     }
 
-    // Identical to ToggleRow's loader, and deliberately not factored out: see
-    // themes/genesis/components/README.md on why the sixteen lines are copied
-    // into each facade rather than shared through a base type.
+    // The same in all four pieces. See themes/genesis/components/README.md.
     Loader {
         id: drawing
 

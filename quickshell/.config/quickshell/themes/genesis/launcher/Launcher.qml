@@ -24,6 +24,7 @@ import QtQuick
 import qs
 import qs.components
 import qs.modules.launcher
+import "../widgets"
 
 PanelWindow {
     id: root

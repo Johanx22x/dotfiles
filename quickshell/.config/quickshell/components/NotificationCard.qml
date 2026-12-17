@@ -128,7 +128,7 @@ Item {
     // second reason: a root Item whose author forgot `implicitHeight` reports
     // 0, nothing warns, and a stack of zero-height cards draws every
     // notification on top of the one below it. Read off the Loader rather than
-    // `Loader.item` -- see ToggleRow for the [missing-property] that costs.
+    // `Loader.item`.
     implicitHeight: Math.max(Theme.groupHeight, drawing.implicitHeight)
 
     // EXPANDED MEANS THE USER IS READING IT, so the clock stops; collapsing it
@@ -141,9 +141,7 @@ Item {
         onTriggered: root.notification.expire()
     }
 
-    // Identical to ToggleRow's loader, and deliberately not factored out: see
-    // themes/genesis/components/README.md on why the sixteen lines are copied
-    // into each facade rather than shared through a base type.
+    // The same in all four pieces. See themes/genesis/components/README.md.
     Loader {
         id: drawing
 
@@ -163,6 +161,5 @@ Item {
         Component.onCompleted: drawing.build()
         onDrawingUrlChanged: drawing.build()
 
-        // See ToggleRow for why there is no status handler here either.
     }
 }

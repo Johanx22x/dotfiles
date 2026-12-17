@@ -18,7 +18,7 @@
 // across W - 1 and ramps over the half pixel at each edge, where a hard-edged
 // rectangle of W is opaque across all W -- so the two halves of a seek bar
 // drawn by different techniques will always disagree. Both halves come
-// through here now. See the note on the rail in components/WavySlider.qml.
+// through here now. See the note on the rail in WavySlider.qml.
 //
 // FULLLENGTH IS NOT WIDTH, and that separation is theirs and is the point of
 // the component. The phase is computed against `fullLength` -- the whole rail

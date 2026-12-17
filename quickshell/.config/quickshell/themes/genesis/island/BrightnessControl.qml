@@ -24,7 +24,7 @@
 
 import QtQuick
 import qs
-import qs.components
+import "../widgets"
 
 Item {
     id: root

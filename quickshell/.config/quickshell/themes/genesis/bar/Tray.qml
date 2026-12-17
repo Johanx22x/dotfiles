@@ -10,7 +10,6 @@
 import Quickshell.Services.SystemTray
 import QtQuick
 import qs
-import qs.components
 
 Row {
     id: root
@@ -81,7 +80,7 @@ Row {
     Component {
         id: menuComponent
 
-        MenuView {
+        TrayMenu {
             handle: root.menuHandle
             onRequestClose: root.popout.close()
         }

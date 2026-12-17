@@ -39,6 +39,7 @@ import qs
 import qs.components
 import qs.modules.notifications
 import qs.modules.powermenu
+import "../widgets"
 
 PanelWindow {
     id: root

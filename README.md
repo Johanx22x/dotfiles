@@ -678,8 +678,8 @@ is why it has exactly one definition.
 Two documents carry the rest, and they are the ones to read before writing a
 theme rather than copying one: `themes/genesis/README.md` is the seam — what the
 host owns, what the theme owns, and what deliberately did not move — and
-`themes/genesis/components/README.md` is the shared-widget half: the mechanism,
-the seven rules a theme implementation lives by, and what each one costs.
+`themes/genesis/components/README.md` is the four pieces that the core and a theme
+share, and the rules for them.
 `tests/theme-interface.py` is what checks a theme, and it derives the list of
 files a theme must provide from the host's own call sites rather than from a list
 anybody maintains.

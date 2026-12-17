@@ -15,6 +15,7 @@ import qs
 import qs.components
 import qs.modules.settings
 import qs.themes.windows
+import "../widgets"
 
 FloatingWindow {
     id: root

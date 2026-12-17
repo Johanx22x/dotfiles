@@ -3,8 +3,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import qs.components
 import qs.themes.windows
+import "../widgets"
 
 Row {
     id: root
@@ -23,7 +23,7 @@ Row {
             required property string modelData
 
             role: "key"
-            name: cap.modelData
+            label: cap.modelData
             filled: cap.index === root.keys.length - 1
         }
     }
