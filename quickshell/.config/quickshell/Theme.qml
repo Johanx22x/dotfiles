@@ -1026,7 +1026,7 @@ Singleton {
     // root.tokens here registers it as a dependency of every property above, so
     // a theme switch moves all of them at once. Same mechanism as glass().
     function token(key: string, fallback: real): real {
-        const value = root.tokens[key];
+        const value = Themes.chosenTokens[key] ?? root.tokens[key];
         return typeof value === "number" && isFinite(value) ? value : fallback;
     }
 }

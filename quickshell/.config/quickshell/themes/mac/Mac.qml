@@ -11,6 +11,9 @@ import qs.modules
 Singleton {
     id: root
 
+    // What the bar and the notch are drawn for is a height of 34. Anything in them
+    // grows by this.
+    readonly property real barScale: Theme.barHeight / 34
     readonly property bool clearBar: Themes.option("bar") === "clear"
     readonly property bool frosted: Themes.option("frost") !== false
     readonly property bool tiles: Themes.option("tiles") !== false

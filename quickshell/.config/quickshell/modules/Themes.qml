@@ -225,6 +225,18 @@ Singleton {
         return typeof stored === "boolean" ? stored : option.default;
     }
 
+    // An option may stand for one of the numbers of theme.json, by naming it under
+    // "token". Theme.token() asks here first, so the core moves with it too: the
+    // popouts hang from the bar at whatever height was chosen.
+    readonly property var chosenTokens: {
+        const out = {};
+        for (const option of root.options) {
+            if (option.token)
+                out[option.token] = root.option(option.key);
+        }
+        return out;
+    }
+
     function setOption(key: string, value: var): void {
         const next = Object.assign({}, Config.themeOptions);
         next[root.name] = Object.assign({}, next[root.name], { [key]: value });

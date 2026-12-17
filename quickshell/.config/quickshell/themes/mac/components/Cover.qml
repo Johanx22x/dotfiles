@@ -27,5 +27,6 @@ ClippingRectangle {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         smooth: true
+        mipmap: true
     }
 }

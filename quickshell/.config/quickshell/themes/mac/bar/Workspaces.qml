@@ -25,16 +25,16 @@ Row {
             readonly property var workspace: root.list[slot.index] ?? null
             readonly property bool active: slot.workspace?.active === true
 
-            implicitWidth: dot.width + 6
+            implicitWidth: dot.width + 6 * Mac.barScale
             implicitHeight: Theme.barHeight
 
             Rectangle {
                 id: dot
 
                 anchors.centerIn: parent
-                width: slot.active ? 20 : 7
-                height: 7
-                radius: 3.5
+                width: (slot.active ? 20 : 7) * Mac.barScale
+                height: 7 * Mac.barScale
+                radius: height / 2
                 color: slot.workspace?.urgent ? Mac.amber : Mac.ink
                 opacity: slot.active ? 1 : pointer.containsMouse ? 0.8 : 0.55
 

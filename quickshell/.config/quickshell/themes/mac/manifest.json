@@ -22,12 +22,13 @@
     "surfaces": ["dock", "desktop", "lock"],
     "options": [
         {
-            "key": "bar", "group": "Glass", "label": "Menu bar", "default": "glass",
+            "key": "bar", "group": "Menu bar", "label": "Style", "default": "glass",
             "choices": [
                 { "value": "glass", "label": "Glass" },
                 { "value": "clear", "label": "Transparent" }
             ]
         },
+        { "key": "barHeight", "group": "Menu bar", "label": "Size", "hint": "The bar, its icons and the notch", "token": "barHeight", "default": 34, "from": 28, "to": 56, "step": 2, "suffix": " px" },
         { "key": "frost", "group": "Glass", "label": "Frosted panels", "hint": "Off, panels are one solid colour", "default": true },
         { "key": "tiles", "group": "Icons", "label": "Same shape for every app icon", "default": true },
         { "key": "dockSize", "group": "Dock", "label": "Size", "default": 54, "from": 34, "to": 84, "step": 2, "suffix": " px" },
