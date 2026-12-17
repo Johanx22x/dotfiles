@@ -14,9 +14,10 @@ import qs
 Singleton {
     id: root
 
-    // [{ name, path, video, thumbUrl, previewUrl, fullUrl }], by name. `fullUrl` is
-    // empty for a video, which an Image cannot draw; `previewUrl` is empty for a
-    // still.
+    // [{ name, path, video, workshop, thumbUrl, previewUrl, fullUrl }], by name,
+    // the collection first and what came from the Workshop after it.
+    // `fullUrl` is empty for a video, which an Image cannot draw; `previewUrl` is
+    // empty for a still. `workshop` marks what wallpaper-workshop downloaded.
     property var entries: []
     readonly property int count: root.entries.length
 
@@ -61,23 +62,57 @@ Singleton {
         }
     }
 
+    // THE WORKSHOP FOLDER IS READ TOO, and it is the only folder below the
+    // collection that is: wallpaper-workshop links what it downloads into
+    // <collection>/workshop/, and a FolderListModel reads one level. Not a
+    // recursive scan -- the collection's own subfolders have never been part of
+    // the carousel, and a folder somebody keeps beside it must not start showing
+    // up because this one was added.
+    FolderListModel {
+        id: workshopFiles
+
+        folder: `file://${Config.wallpaperDir}/workshop`
+        nameFilters: Config.wallpaperNameFilters
+        showDirs: false
+        sortField: FolderListModel.Name
+
+        onStatusChanged: {
+            if (workshopFiles.status === FolderListModel.Ready)
+                root.rebuild();
+        }
+    }
+
+    // A folder that did not exist when the model was made is never looked at
+    // again, and workshop/ only exists after the first download. Pointing the
+    // model away and back makes it read the folder afresh.
+    function rescan(): void {
+        workshopFiles.folder = "";
+        workshopFiles.folder = `file://${Config.wallpaperDir}/workshop`;
+    }
+
+    function entry(path: string, fileName: string, workshop: bool): var {
+        const video = Config.isWallpaperVideo(path);
+        return {
+            name: fileName.replace(/\.[^.]+$/, ""),
+            path: path,
+            video: video,
+            workshop: workshop,
+            thumbUrl: Config.wallpaperThumbUrl(path),
+            previewUrl: Config.wallpaperPreviewUrl(path),
+            fullUrl: video ? "" : Config.wallpaperFullUrl(path)
+        };
+    }
+
     // The list is only replaced when it says something different. The folder is
     // announced again for changes that are not one, and every replacement throws
     // away the pictures a picker has already loaded.
     function rebuild(): void {
         const next = [];
-        for (let i = 0; i < files.count; i++) {
-            const path = files.get(i, "filePath");
-            const video = Config.isWallpaperVideo(path);
-            next.push({
-                name: files.get(i, "fileName").replace(/\.[^.]+$/, ""),
-                path: path,
-                video: video,
-                thumbUrl: Config.wallpaperThumbUrl(path),
-                previewUrl: Config.wallpaperPreviewUrl(path),
-                fullUrl: video ? "" : Config.wallpaperFullUrl(path)
-            });
-        }
+        for (let i = 0; i < files.count; i++)
+            next.push(root.entry(files.get(i, "filePath"), files.get(i, "fileName"), false));
+        if (workshopFiles.status === FolderListModel.Ready)
+            for (let i = 0; i < workshopFiles.count; i++)
+                next.push(root.entry(workshopFiles.get(i, "filePath"), workshopFiles.get(i, "fileName"), true));
 
         if (next.length === root.count && next.every((entry, i) => entry.path === root.entries[i].path))
             return;
@@ -91,8 +126,11 @@ Singleton {
         target: WallpaperState
 
         function onIsOpenChanged(): void {
-            if (WallpaperState.isOpen)
-                Config.refreshWallpaperThumbs();
+            if (!WallpaperState.isOpen)
+                return;
+            Config.refreshWallpaperThumbs();
+            if (workshopFiles.status !== FolderListModel.Ready)
+                root.rescan();
         }
     }
 }

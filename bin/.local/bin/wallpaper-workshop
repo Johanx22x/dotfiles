@@ -1,0 +1,615 @@
+#!/usr/bin/env python3
+"""wallpaper-workshop -- find Wallpaper Engine video wallpapers and add them.
+
+    wallpaper-workshop search [TEXT] [options]   look on the Steam Workshop
+        --sort trend|top|new|subs|updated        default: trend
+        --days N                                 the trend window (default 7)
+        --tag TAG                                also require TAG (repeatable),
+                                                 e.g. --tag Anime --tag "3840 x 2160"
+        --mature                                 keep Mature/Questionable items
+        --page N                                 default 1
+        --json                                   one JSON object, for the shell
+    wallpaper-workshop login [USER]              log steamcmd in, once
+    wallpaper-workshop get ID [--set] [--json]   download it into the collection
+    wallpaper-workshop list [--json]             what has been downloaded
+    wallpaper-workshop remove ID                 delete it again
+
+ONLY VIDEOS. A Wallpaper Engine item is a video, a scene, a web page or an
+application. A video is an ordinary mp4 or webm that wallpaper-switch already
+plays, colours the desktop from and shows in the carousel; the other three need
+Wallpaper Engine's own renderer. So the search asks the Workshop for the Video
+tag, every result is checked for it again, and `get` refuses an item whose
+project.json is not a video.
+
+SEARCHING NEEDS NO KEY. The Workshop's own browse page carries its results as
+JSON in a `valve-ssr-data` script tag: the same title, preview, size, tags and
+rating the official API returns, plus the page count. That is not a documented
+interface, though, and the day Valve changes it the search stops. For that day
+there is the official one, IPublishedFileService/QueryFiles, which needs a
+Steam Web API key (free: https://steamcommunity.com/dev/apikey). Put the key in
+$STEAM_WEB_API_KEY or in ~/.local/state/wallpaper-workshop/api-key and this
+script uses the API instead, with the same output.
+
+DOWNLOADING NEEDS steamcmd AND A LOGIN. Workshop content for Wallpaper Engine
+is only given to an account that owns it, so `anonymous` does not work. The
+password and Steam Guard go to steamcmd and nowhere else: `login` runs it in
+the terminal, and only the account name is kept here so that `get` can reuse
+steamcmd's cached session.
+
+WHERE THINGS GO. steamcmd downloads into ~/.local/share/wallpaper-workshop, and
+the collection gets a link to the video: <collection>/workshop/<title>-<id>.mp4.
+wallpaper-switch reads the collection two folders deep and follows links, so
+the video shows up like any other wallpaper, and removing it is deleting the
+link and the folder -- nothing in the collection is a copy.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+APP_ID = "431960"  # Wallpaper Engine
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "wallpaper-workshop"
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "wallpaper-workshop"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+USER_FILE = STATE / "user"
+KEY_FILE = STATE / "api-key"
+CURRENT_FILE = CACHE / "wallpaper-current"  # wallpaper-switch's STATE_FILE
+CONTENT = DATA / "steamapps" / "workshop" / "content" / APP_ID
+
+BROWSE_URL = "https://steamcommunity.com/workshop/browse/"
+QUERY_URL = "https://api.steampowered.com/IPublishedFileService/QueryFiles/v1/"
+ITEM_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id="
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) wallpaper-workshop"
+PER_PAGE = 30
+
+# The same files wallpaper-switch sends to its video engine (its VIDEO_EXT).
+VIDEO_EXT = {".mp4", ".webm", ".mkv"}
+
+# Wallpaper Engine's age rating is a tag: Everyone, Questionable or Mature.
+MATURE_TAGS = ["Mature", "Questionable"]
+
+# --sort, as the browse page spells it and as QueryFiles numbers it
+# (EPublishedFileQueryType: 0 by vote, 1 by date, 3 trend, 9 subscribers,
+# 21 last updated -- the same numbers skwd-wall sends).
+SORTS = {
+    "trend": ("trend", 3),
+    "top": ("toprated", 0),
+    "new": ("mostrecent", 1),
+    "subs": ("totaluniquesubscribers", 9),
+    "updated": ("lastupdated", 21),
+}
+
+ID = re.compile(r"[0-9]{6,20}")
+
+
+def die(message):
+    sys.exit(f"wallpaper-workshop: {message}")
+
+
+def fetch(url, data=None, timeout=20):
+    request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        die(f"{url.split('?')[0]} answered {error.code} {error.reason}")
+    except (urllib.error.URLError, TimeoutError) as error:
+        die(f"cannot reach {urllib.parse.urlsplit(url).netloc}: {getattr(error, 'reason', error)}")
+
+
+# ---------------------------------------------------------------- search
+
+def api_key():
+    key = os.environ.get("STEAM_WEB_API_KEY", "").strip()
+    if not key and KEY_FILE.is_file():
+        key = KEY_FILE.read_text().strip()
+    return key
+
+
+def search_web(text, sort, days, tags, excluded, page):
+    browse_sort, _ = SORTS[sort]
+    if text and sort == "trend":
+        # What the page itself does when something is typed in the box: a
+        # trend sort with search text ranks by the trend and ignores the text
+        # for ordering, which reads as random results.
+        browse_sort = "textsearch"
+    query = [("appid", APP_ID), ("numperpage", str(PER_PAGE)), ("p", str(page)),
+             ("browsesort", browse_sort), ("actualsort", browse_sort)]
+    if text:
+        query.append(("searchtext", text))
+    if browse_sort == "trend":
+        query.append(("days", str(days)))
+    query += [("requiredtags[]", tag) for tag in tags]
+    query += [("excludedtags[]", tag) for tag in excluded]
+    html = fetch(f"{BROWSE_URL}?{urllib.parse.urlencode(query)}")
+
+    match = re.search(r'<script[^>]*id="valve-ssr-data"[^>]*>(.*?)</script>', html, re.S)
+    try:
+        ssr = json.loads(match.group(1))
+        queries = json.loads(ssr["renderContext"]["queryData"])["queries"]
+        data = next(q["state"]["data"] for q in queries
+                    if isinstance(q.get("queryKey"), list) and q["queryKey"][:1] == ["workshop_browse"])
+        items = data["results"]
+    except (AttributeError, KeyError, TypeError, ValueError, StopIteration):
+        die("the Workshop page has changed and its results could not be read; "
+            f"a Steam Web API key in {KEY_FILE} switches to the official API")
+    return items, int(data.get("total_pages") or 1), int(data.get("total_count") or len(items))
+
+
+def search_api(key, text, sort, days, tags, excluded, page):
+    _, query_type = SORTS[sort]
+    if text and sort == "trend":
+        query_type = 12  # k_PublishedFileQueryType_RankedByTextSearch
+    query = [("key", key), ("appid", APP_ID), ("query_type", str(query_type)),
+             ("numperpage", str(PER_PAGE)), ("page", str(page)),
+             ("return_previews", "true"), ("return_tags", "true"),
+             ("return_vote_data", "true"), ("match_all_tags", "true")]
+    if text:
+        query.append(("search_text", text))
+    if query_type == 3:
+        query.append(("days", str(days)))
+    query += [(f"requiredtags[{i}]", tag) for i, tag in enumerate(tags)]
+    query += [(f"excludedtags[{i}]", tag) for i, tag in enumerate(excluded)]
+    body = fetch(f"{QUERY_URL}?{urllib.parse.urlencode(query)}")
+    try:
+        response = json.loads(body)["response"]
+    except (KeyError, ValueError):
+        die("the Steam Web API returned something that is not a result; is the key valid?")
+    items = response.get("publishedfiledetails") or []
+    total = int(response.get("total") or 0)
+    return items, max(1, -(-total // PER_PAGE)), total
+
+
+def tag_names(item):
+    return [t.get("tag", "") for t in item.get("tags") or [] if isinstance(t, dict)]
+
+
+def normalise(item):
+    """One shape for both sources: the fields the shell and the table use."""
+    item_id = str(item.get("publishedfileid", ""))
+    votes = item.get("vote_data") or {}
+    up, down = votes.get("votes_up"), votes.get("votes_down")
+    total_votes = item.get("total_votes")
+    if total_votes is None and up is not None:
+        total_votes = (up or 0) + (down or 0)
+    rating = item.get("star_rating")
+    if rating is None and votes.get("score") is not None:
+        rating = round(float(votes["score"]) * 5)
+    return {
+        "id": item_id,
+        "title": (item.get("title") or "").strip(),
+        "preview": item.get("preview_url") or "",
+        "size": int(item.get("file_size") or 0),
+        "subscriptions": int(item.get("subscriptions") or 0),
+        "rating": int(rating or 0),
+        "votes": int(total_votes or 0),
+        "tags": tag_names(item),
+        "url": ITEM_URL + item_id,
+        "downloaded": (CONTENT / item_id / "project.json").is_file(),
+        "path": "",
+    }
+
+
+def cmd_search(args):
+    if args.page < 1:
+        die("--page starts at 1")
+    if args.days < 1:
+        die("--days has to be at least 1")
+    tags = ["Video", *args.tag]
+    excluded = [] if args.mature else MATURE_TAGS
+    key = api_key()
+    if key:
+        items, pages, total = search_api(key, args.text, args.sort, args.days, tags, excluded, args.page)
+    else:
+        items, pages, total = search_web(args.text, args.sort, args.days, tags, excluded, args.page)
+
+    results = []
+    for item in items:
+        names = tag_names(item)
+        # Asked for already; checked again because the filter is the server's
+        # and a scene that slipped through would download and then be refused.
+        if "Video" not in names or (not args.mature and set(names) & set(MATURE_TAGS)):
+            continue
+        if not item.get("publishedfileid") or str(item["publishedfileid"]) == "0":
+            continue
+        results.append(normalise(item))
+
+    # Where a downloaded one is in the collection, so the shell can set it
+    # without downloading it again.
+    if any(r["downloaded"] for r in results):
+        folder = collection()
+        for r in results:
+            links = links_to(r["id"], folder) if r["downloaded"] else []
+            r["path"] = str(links[0]) if links else ""
+            r["downloaded"] = bool(links)
+
+    if args.json:
+        json.dump({"page": args.page, "pages": pages, "total": total,
+                   "source": "api" if key else "web", "results": results},
+                  sys.stdout, ensure_ascii=False)
+        print()
+        return
+    if not results:
+        print("nothing found")
+        return
+    for r in results:
+        mark = "*" if r["downloaded"] else " "
+        stars = ("★" * r["rating"]).ljust(5, "·")
+        print(f"{mark} {r['id']:>11}  {stars}  {r['size'] / 2**20:7.0f} MiB  {r['title']}")
+    print(f"page {args.page} of {pages}  (* = already downloaded; get one with: wallpaper-workshop get ID)")
+
+
+# ---------------------------------------------------------------- download
+
+def steamcmd():
+    path = shutil.which("steamcmd")
+    if not path:
+        die("steamcmd is not installed (it is in the AUR: yay -S steamcmd)")
+    return path
+
+
+# STEAMCMD GETS A HOME OF ITS OWN, and that is not tidiness. /usr/bin/steamcmd
+# only makes itself a separate ~/.steam when there is none; on a machine with
+# the Steam client, ~/.steam/steam is the client's own folder, and steamcmd then
+# reads and writes the client's config/config.vdf. Seen here: with the client
+# open, steamcmd's saved login vanished from that file within the hour, and
+# every download asked for the password again. The other way round is worse --
+# steamcmd writing a file the running client also writes. Under this HOME the
+# wrapper builds steamcmd its own ~/.steam, and the two never meet.
+STEAMCMD_HOME = DATA / "steamcmd-home"
+
+
+def steamcmd_env():
+    STEAMCMD_HOME.mkdir(parents=True, exist_ok=True)
+    return {**os.environ, "HOME": str(STEAMCMD_HOME)}
+
+
+def collection():
+    """The folder wallpaper-switch reads, asked of wallpaper-switch itself."""
+    try:
+        out = subprocess.run(["wallpaper-switch", "dir"], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        die("could not ask wallpaper-switch where the collection is")
+    folder = Path(out.stdout.strip())
+    if not folder.is_dir():
+        die(f"the collection folder {folder} does not exist")
+    return folder
+
+
+def slug(title):
+    words = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return words[:48].rstrip("-") or "workshop"
+
+
+def read_project(item_dir):
+    try:
+        return json.loads((item_dir / "project.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def video_of(item_dir, project):
+    """The video file an item plays, or a reason why there is none."""
+    kind = str(project.get("type", "")).lower()
+    if kind != "video":
+        return None, f"it is a {kind or 'unknown'} wallpaper, and only videos are supported"
+    name = str(project.get("file", ""))
+    video = (item_dir / name).resolve()
+    if not name or item_dir.resolve() not in video.parents or not video.is_file():
+        return None, f"its project.json points at a file that is not there ({name!r})"
+    if video.suffix.lower() not in VIDEO_EXT:
+        return None, f"its video is a {video.suffix or 'file without extension'}, which wallpaper-switch does not play"
+    return video, None
+
+
+def links_to(item_id, folder):
+    workshop = folder / "workshop"
+    if not workshop.is_dir():
+        return []
+    return [p for p in workshop.iterdir()
+            if p.is_symlink() and p.stem.endswith(f"-{item_id}")]
+
+
+def saved_user():
+    return USER_FILE.read_text().strip() if USER_FILE.is_file() else ""
+
+
+def cmd_login(args):
+    user = args.user or saved_user()
+    if not user:
+        die("which Steam account? wallpaper-workshop login STEAM_ACCOUNT_NAME")
+    STATE.mkdir(parents=True, exist_ok=True)
+    print(f"steamcmd will ask for the password and the Steam Guard code of {user}.")
+    if subprocess.run([steamcmd(), "+login", user, "+quit"], env=steamcmd_env()).returncode != 0:
+        die("steamcmd did not log in")
+    USER_FILE.write_text(user + "\n")
+    print(f"logged in as {user}; downloads use that session from now on")
+
+
+class Report:
+    """What `get` says while it works: sentences, or JSON lines for the shell.
+
+    The JSON events, one object per line, all with "id":
+      {"event": "start", "title", "size"}       size in bytes, 0 if unknown
+      {"event": "progress", "received", "size"}
+      {"event": "done", "path"}                 the link in the collection
+      {"event": "error", "reason", "message"}   reason: auth, unsupported, failed
+      {"event": "cancelled"}
+    """
+
+    def __init__(self, item_id, as_json):
+        self.id = item_id
+        self.json = as_json
+        self.last = -1
+
+    def emit(self, event, **fields):
+        if self.json:
+            print(json.dumps({"event": event, "id": self.id, **fields}, ensure_ascii=False), flush=True)
+
+    def say(self, text):
+        if not self.json:
+            print(text, flush=True)
+
+    def progress(self, received, size):
+        if self.json:
+            if received != self.last:
+                self.last = received
+                self.emit("progress", received=received, size=size)
+        elif size and sys.stdout.isatty():
+            print(f"\r{min(100, received * 100 // size):3d}%  {received / 2**20:.0f} of {size / 2**20:.0f} MiB",
+                  end="", flush=True)
+
+    def fail(self, reason, message):
+        if self.json:
+            self.emit("error", reason=reason, message=message)
+            sys.exit(1)
+        if sys.stdout.isatty():
+            print()
+        die(message)
+
+
+def item_details(item_id):
+    """Title and size from the keyless details API, or empty ones."""
+    data = urllib.parse.urlencode({"itemcount": "1", "publishedfileids[0]": item_id}).encode()
+    request = urllib.request.Request(
+        "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/",
+        data=data, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            item = json.loads(response.read())["response"]["publishedfiledetails"][0]
+        return item.get("title", ""), int(item.get("file_size") or 0)
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return "", 0
+
+
+def folder_size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def cmd_get(args):
+    report = Report(args.id, args.json)
+    if not ID.fullmatch(args.id):
+        report.fail("failed", f"{args.id!r} is not a Workshop item id")
+    user = saved_user()
+    if not user:
+        report.fail("auth", "log steamcmd in first: wallpaper-workshop login STEAM_ACCOUNT_NAME")
+    binary = steamcmd()
+    folder = collection()
+    DATA.mkdir(parents=True, exist_ok=True)
+
+    title, size = item_details(args.id)
+    report.emit("start", title=title, size=size)
+    report.say(f"downloading {title or args.id} with steamcmd...")
+
+    # steamcmd says nothing while it downloads. It writes into this folder and
+    # moves the result to content/ at the end, so the folder's size against
+    # the size Steam gave is the progress.
+    staging = DATA / "steamapps" / "workshop" / "downloads" / APP_ID / args.id
+    command = [binary, "+force_install_dir", str(DATA), "+login", user,
+               "+workshop_download_item", APP_ID, args.id, "validate", "+quit"]
+    # Its own process group: /usr/bin/steamcmd is a shell script that starts
+    # the real binary, and a signal to the script alone leaves the binary
+    # downloading. The group is what gets stopped.
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               stdin=subprocess.DEVNULL, text=True, errors="replace",
+                               start_new_session=True, env=steamcmd_env())
+
+    def stop_steamcmd(how):
+        try:
+            os.killpg(process.pid, how)
+        except ProcessLookupError:
+            pass
+
+    # CANCELLING IS A SIGTERM, which is what the shell sends when it stops the
+    # process. steamcmd is stopped with it and the half-downloaded folder goes,
+    # so the next try starts clean instead of from a file steamcmd may reject.
+    def cancel(signum, frame):
+        stop_steamcmd(signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            stop_steamcmd(signal.SIGKILL)
+        time.sleep(0.5)  # the binary may still be closing its files
+        shutil.rmtree(staging, ignore_errors=True)
+        report.emit("cancelled")
+        report.say("\ncancelled")
+        os._exit(130)
+
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(0.5):
+            if staging.is_dir():
+                report.progress(folder_size(staging), size)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+
+    where = None
+    auth_failed = False
+    errors = []
+    for line in process.stdout:
+        line = line.strip()
+        lowered = line.lower()
+        if "cached credentials not found" in lowered or "login failure" in lowered \
+                or ("password" in lowered and "invalid" in lowered):
+            auth_failed = True
+        if line.startswith("ERROR"):
+            errors.append(line)
+        found = re.search(rf'Downloaded item {args.id} to "([^"]+)"', line)
+        if found:
+            where = Path(found.group(1))
+    process.wait()
+    stop.set()
+    watcher.join()
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    if auth_failed:
+        report.fail("auth", f"steamcmd's session for {user} has expired: run `wallpaper-workshop login` again")
+    if where is None:
+        where = CONTENT / args.id  # the layout +force_install_dir produces
+    if not (where / "project.json").is_file():
+        report.fail("failed", errors[-1] if errors
+                    else f"steamcmd did not download {args.id} (exit {process.returncode})")
+    report.progress(size or folder_size(where), size)
+
+    project = read_project(where) or {}
+    video, reason = video_of(where, project)
+    if video is None:
+        shutil.rmtree(where, ignore_errors=True)
+        report.fail("unsupported", f"{args.id} was not added: {reason}")
+
+    workshop = folder / "workshop"
+    workshop.mkdir(exist_ok=True)
+    for old in links_to(args.id, folder):
+        old.unlink()
+    link = workshop / f"{slug(project.get('title', '') or title)}-{args.id}{video.suffix.lower()}"
+    link.symlink_to(video)
+    if not args.json and sys.stdout.isatty():
+        print()
+    report.say(f"added {link}")
+
+    # The carousel shows a still for every video; building this one now
+    # instead of the first time the carousel opens. Only new files are made.
+    subprocess.run(["wallpaper-switch", "thumbs"], stdout=subprocess.DEVNULL)
+    status = 0
+    if args.set:
+        status = subprocess.run(["wallpaper-switch", "set", str(link)],
+                                stdout=subprocess.DEVNULL if args.json else None).returncode
+    report.emit("done", path=str(link))
+    sys.exit(status)
+
+
+def downloaded():
+    if not CONTENT.is_dir():
+        return []
+    items = []
+    for item_dir in sorted(CONTENT.iterdir()):
+        project = read_project(item_dir) if item_dir.is_dir() else None
+        if project is not None:
+            items.append((item_dir, project))
+    return items
+
+
+def cmd_list(args):
+    folder = collection()
+    rows = []
+    for item_dir, project in downloaded():
+        links = links_to(item_dir.name, folder)
+        rows.append({"id": item_dir.name, "title": project.get("title", ""),
+                     "path": str(links[0]) if links else "",
+                     "size": sum(f.stat().st_size for f in item_dir.rglob("*") if f.is_file())})
+    if args.json:
+        json.dump(rows, sys.stdout, ensure_ascii=False)
+        print()
+        return
+    if not rows:
+        print("nothing downloaded yet")
+    for r in rows:
+        where = r["path"] or "(not linked into the collection)"
+        print(f"{r['id']:>11}  {r['size'] / 2**20:7.0f} MiB  {r['title']}\n{'':13}{where}")
+
+
+def cmd_remove(args):
+    if not ID.fullmatch(args.id):
+        die(f"{args.id!r} is not a Workshop item id")
+    folder = collection()
+    item_dir = CONTENT / args.id
+    links = links_to(args.id, folder)
+    if not item_dir.is_dir() and not links:
+        die(f"{args.id} is not downloaded")
+    current = CURRENT_FILE.read_text().strip() if CURRENT_FILE.is_file() else ""
+    for link in links:
+        if str(link) == current:
+            print("note: that is the current wallpaper; it keeps playing until the next change")
+        link.unlink()
+    if item_dir.is_dir():
+        shutil.rmtree(item_dir)
+    print(f"removed {args.id}")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="wallpaper-workshop",
+                                     description="Wallpaper Engine video wallpapers from the Steam Workshop.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("search", help="look on the Steam Workshop")
+    s.add_argument("text", nargs="*", help="words to search for")
+    s.add_argument("--sort", choices=SORTS, default="trend")
+    s.add_argument("--days", type=int, default=7, help="the trend window, in days")
+    s.add_argument("--tag", action="append", default=[], help="also require this tag")
+    s.add_argument("--mature", action="store_true", help="keep Mature and Questionable items")
+    s.add_argument("--page", type=int, default=1)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_search)
+
+    lg = sub.add_parser("login", help="log steamcmd in, once")
+    lg.add_argument("user", nargs="?", help="Steam account name (default: the last one)")
+    lg.set_defaults(func=cmd_login)
+
+    g = sub.add_parser("get", help="download an item into the collection")
+    g.add_argument("id")
+    g.add_argument("--set", action="store_true", help="and make it the wallpaper")
+    g.add_argument("--json", action="store_true", help="report as JSON lines, for the shell")
+    g.set_defaults(func=cmd_get)
+
+    ls = sub.add_parser("list", help="what has been downloaded")
+    ls.add_argument("--json", action="store_true")
+    ls.set_defaults(func=cmd_list)
+
+    rm = sub.add_parser("remove", help="delete a downloaded item")
+    rm.add_argument("id")
+    rm.set_defaults(func=cmd_remove)
+
+    args = parser.parse_args()
+    if args.command == "search":
+        args.text = " ".join(args.text).strip()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
