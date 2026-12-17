@@ -9,6 +9,7 @@ Widget {
 
     readonly property bool on: Track.active !== null && Track.title !== ""
     readonly property bool small: root.size === "S"
+    readonly property bool timed: root.on && (Track.active?.lengthSupported ?? false) && (Track.active?.length ?? 0) > 0
 
     margin: root.small ? 0 : 14
 
@@ -49,12 +50,39 @@ Widget {
         height: parent.height
 
         Label { id: title; width: parent.width; text: root.on ? Track.title : "Not playing"; size: 15; font.weight: Font.DemiBold }
-        Label { anchors.top: title.bottom; width: parent.width; text: root.on ? Track.performer : ""; size: 13; color: Mac.quiet }
-        SongLine {
-            anchors.bottom: keys.top
-            anchors.bottomMargin: 9
+        // Who is playing it too, so it is clear which player the keys drive.
+        Label {
+            anchors.top: title.bottom
             width: parent.width
-            visible: root.on && (Track.active?.lengthSupported ?? false)
+            text: !root.on ? "" : [Track.performer, Track.app].filter(part => part !== "").join(" · ")
+            size: 13
+            color: Mac.quiet
+        }
+        SongLine {
+            id: line
+
+            anchors.bottom: times.top
+            anchors.bottomMargin: 3
+            width: parent.width
+            visible: root.timed
+        }
+        Item {
+            id: times
+
+            anchors.bottom: keys.top
+            anchors.bottomMargin: 5
+            width: parent.width
+            height: gone.implicitHeight
+            visible: root.timed
+
+            Label { id: gone; text: Mac.clock(line.at); size: 11; color: Mac.quiet; font.features: ({ tnum: 1 }) }
+            Label {
+                anchors.right: parent.right
+                text: `−${Mac.clock(line.length - line.at)}`
+                size: 11
+                color: Mac.quiet
+                font.features: ({ tnum: 1 })
+            }
         }
         MusicKeys { id: keys; visible: root.on; anchors.bottom: parent.bottom; side: 30 }
     }
