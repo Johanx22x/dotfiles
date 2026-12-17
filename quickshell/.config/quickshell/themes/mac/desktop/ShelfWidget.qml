@@ -10,8 +10,8 @@ import "../components"
 Widget {
     id: root
 
-    Label { id: title; text: "Shelf"; size: 13; font.weight: Font.DemiBold; color: Qt.rgba(1, 1, 1, 0.66) }
-    Label { anchors.right: parent.right; text: ShelfState.count || "Empty"; size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+    Label { id: title; text: "Shelf"; size: 13; font.weight: Font.DemiBold; color: Mac.quiet }
+    Label { anchors.right: parent.right; text: ShelfState.count || "Empty"; size: 13; color: Mac.quiet }
 
     DropArea {
         id: drop

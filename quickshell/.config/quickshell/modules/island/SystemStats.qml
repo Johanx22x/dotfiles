@@ -32,9 +32,17 @@
 // The same reasoning rules out hardcoding a card number or a model name: both
 // were true on exactly one machine on exactly one boot.
 //
-// EVERYTHING IS GATED ON `active`. The Performance tab sets it while it is on
-// screen and clears it when the popout closes, so nothing here polls /proc or
-// holds nvidia-smi open while nobody is looking at the numbers.
+// EVERYTHING IS GATED ON `active`, and `active` is a COUNT, not a flag. Every
+// place that shows the numbers -- the Performance tab, a desktop widget on each
+// monitor -- holds a StatsWatch, which counts itself in while it is on screen
+// and out when it leaves. Nothing here polls /proc or speeds nvidia-smi up while
+// the count is zero.
+//
+// WHY A COUNT. It used to be a bool that each of them set through a Binding.
+// Two Bindings on one property do not add up: the first one to switch off puts
+// back the value it found, which is false, while the other is still on screen.
+// With a system widget on each monitor and a game full screen on one of them,
+// the other monitor's numbers froze.
 
 pragma Singleton
 
@@ -45,8 +53,18 @@ import QtQuick
 Singleton {
     id: root
 
-    // Set by the Performance tab. Nothing samples while this is false.
-    property bool active: false
+    // How many things are showing the numbers. Nothing samples while it is
+    // zero. Count in and out through StatsWatch, never by hand.
+    property int watchers: 0
+    readonly property bool active: root.watchers > 0
+
+    function watch(): void {
+        root.watchers++;
+    }
+
+    function unwatch(): void {
+        root.watchers = Math.max(0, root.watchers - 1);
+    }
 
     readonly property int sampleInterval: 2000
 

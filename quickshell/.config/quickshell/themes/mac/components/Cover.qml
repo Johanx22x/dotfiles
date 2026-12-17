@@ -23,7 +23,14 @@ ClippingRectangle {
 
         anchors.fill: parent
         source: root.url
-        sourceSize.width: 720
+        // Decoded at the size it is drawn, twice over for a scaled monitor,
+        // and no larger: it was 720 for every cover, most of them 52 or 100
+        // pixels. Both sides, so a wide picture is decoded tall enough to be
+        // cropped and not stretched. In steps of 64, so a resize that
+        // animates does not decode the picture again on every frame.
+        readonly property int side: Math.max(128, Math.ceil(Math.max(root.width, root.height) * 2 / 64) * 64)
+        sourceSize.width: picture.side
+        sourceSize.height: picture.side
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         smooth: true

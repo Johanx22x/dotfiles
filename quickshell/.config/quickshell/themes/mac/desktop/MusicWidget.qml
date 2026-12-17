@@ -1,5 +1,6 @@
 import QtQuick
 import qs
+import qs.themes.mac
 import "../components"
 
 // What is playing. With nothing on, it says so instead of leaving a hole.
@@ -48,7 +49,7 @@ Widget {
         height: parent.height
 
         Label { id: title; width: parent.width; text: root.on ? Track.title : "Not playing"; size: 15; font.weight: Font.DemiBold }
-        Label { anchors.top: title.bottom; width: parent.width; text: root.on ? Track.performer : ""; size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+        Label { anchors.top: title.bottom; width: parent.width; text: root.on ? Track.performer : ""; size: 13; color: Mac.quiet }
         SongLine {
             anchors.bottom: keys.top
             anchors.bottomMargin: 9

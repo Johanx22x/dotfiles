@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs
 import qs.modules.island
+import qs.themes.mac
 import "../components"
 
 // The processor, or the three readings that say whether the machine is busy.
@@ -10,12 +11,8 @@ Widget {
     id: root
 
     // The sensors are read while something is looking at them.
-    Binding {
-        target: SystemStats
-        property: "active"
-        value: true
+    StatsWatch {
         when: root.visible
-        restoreMode: Binding.RestoreBindingOrValue
     }
 
     component Reading: Column {
@@ -48,7 +45,7 @@ Widget {
             spacing: 5
 
             Label { text: reading.name; size: 12; font.weight: Font.DemiBold }
-            Label { text: reading.detail; size: 12; color: Qt.rgba(1, 1, 1, 0.66) }
+            Label { text: reading.detail; size: 12; color: Mac.quiet }
         }
     }
 
@@ -56,8 +53,8 @@ Widget {
         anchors.fill: parent
         visible: root.size === "S"
 
-        Label { text: "CPU"; size: 13; font.weight: Font.DemiBold; color: Qt.rgba(1, 1, 1, 0.66) }
-        Label { anchors.right: parent.right; text: `${Math.round(SystemStats.cpuTemp)}°`; size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+        Label { text: "CPU"; size: 13; font.weight: Font.DemiBold; color: Mac.quiet }
+        Label { anchors.right: parent.right; text: `${Math.round(SystemStats.cpuTemp)}°`; size: 13; color: Mac.quiet }
         Ring {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom

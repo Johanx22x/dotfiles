@@ -8,7 +8,7 @@ import "../components"
 Widget {
     id: root
 
-    Label { text: "Capture"; size: 13; font.weight: Font.DemiBold; color: Qt.rgba(1, 1, 1, 0.66) }
+    Label { text: "Capture"; size: 13; font.weight: Font.DemiBold; color: Mac.quiet }
 
     component Key: Column {
         id: key
