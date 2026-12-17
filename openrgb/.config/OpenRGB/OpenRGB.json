@@ -1969,77 +1969,7 @@
             "Z370 AORUS Ultra Gaming-CF"
         ]
     },
-    "Gigabyte RGB Fusion 2 USB": {
-        "Calibration": {
-            "Data": {
-                "HDR_D_LED1": "GRB",
-                "HDR_D_LED2": "GRB",
-                "HDR_D_LED3": "OFF",
-                "HDR_D_LED4": "OFF",
-                "Mainboard": "BGR",
-                "Spare0": "BGR",
-                "Spare1": "OFF",
-                "Spare2": "OFF",
-                "Spare3": "OFF"
-            },
-            "Enabled": false
-        },
-        "CustomLayout0": {
-            "Data": {
-                "GENERIC IT8297/IT5702 LAYOUT": [
-                    {
-                        "header": "LED6",
-                        "leds_max": 1024,
-                        "leds_min": 0,
-                        "name": "D_LED1"
-                    },
-                    {
-                        "header": "LED7",
-                        "leds_max": 1024,
-                        "leds_min": 0,
-                        "name": "D_LED2"
-                    },
-                    {
-                        "header": "LED1",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 1"
-                    },
-                    {
-                        "header": "LED2",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 2"
-                    },
-                    {
-                        "header": "LED3",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 3"
-                    },
-                    {
-                        "header": "LED4",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 4"
-                    },
-                    {
-                        "header": "LED5",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 5"
-                    },
-                    {
-                        "header": "LED8",
-                        "leds_max": 1,
-                        "leds_min": 1,
-                        "name": "Name for Led 8"
-                    }
-                ]
-            },
-            "Enabled": false
-        }
-    },
+    "Gigabyte RGB Fusion 2 USB": {},
     "GoveeDevices": null,
     "KasaSmartDevices": null,
     "LEDStripDevices": null,
@@ -2055,27 +1985,27 @@
     "ProfileManager": {
         "exit_profile": {
             "enabled": false,
-            "name": "Azul"
+            "name": "Default"
         },
         "open_profile": {
             "enabled": true,
-            "name": "Azul"
+            "name": "Default"
         },
         "resume_profile": {
             "enabled": false,
-            "name": "Azul"
+            "name": "Default"
         },
         "service_shutdown_profile": {
             "enabled": false,
-            "name": "Azul"
+            "name": "Default"
         },
         "service_startup_profile": {
             "enabled": true,
-            "name": "Azul"
+            "name": "Default"
         },
         "suspend_profile": {
             "enabled": false,
-            "name": "Azul"
+            "name": "Default"
         }
     },
     "QMKOpenRGBDevices": null,
