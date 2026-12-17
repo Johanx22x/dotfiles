@@ -214,6 +214,72 @@ Page {
     // desktop; the scheme is what the desktop is MADE of. Neither of the other
     // two sources was answering a question anybody had. What came out with it
     // is in bin/desktop-scheme, above `accent_args`.
+    // What the theme itself lets you choose. The rows come out of its manifest,
+    // so a theme with no options has no rows and the core knows none by name.
+    Repeat {
+        model: Themes.optionGroups
+        key: "title"
+
+        Section {
+            id: group
+            required property var modelData
+            title: group.modelData.title
+
+            Repeat {
+                model: group.modelData.options.filter(option => option.choices)
+                key: "key"
+
+                ChoiceRow {
+                    id: choice
+                    required property var modelData
+                    searchable: true
+                    glyph: Icons.tune
+                    label: choice.modelData.label
+                    hint: choice.modelData.hint ?? ""
+                    options: choice.modelData.choices
+                    value: Themes.option(choice.modelData.key)
+                    onChosen: value => Themes.setOption(choice.modelData.key, value)
+                }
+            }
+
+            Repeat {
+                model: group.modelData.options.filter(option => typeof option.default === "number")
+                key: "key"
+
+                StepperRow {
+                    id: number
+                    required property var modelData
+                    searchable: true
+                    glyph: Icons.tune
+                    label: number.modelData.label
+                    hint: number.modelData.hint ?? ""
+                    value: Themes.option(number.modelData.key) ?? 0
+                    from: number.modelData.from
+                    to: number.modelData.to
+                    step: number.modelData.step
+                    suffix: number.modelData.suffix ?? ""
+                    onMoved: value => Themes.setOption(number.modelData.key, value)
+                }
+            }
+
+            Repeat {
+                model: group.modelData.options.filter(option => typeof option.default === "boolean")
+                key: "key"
+
+                ToggleRow {
+                    id: toggle
+                    required property var modelData
+                    searchable: true
+                    glyph: Icons.tune
+                    label: toggle.modelData.label
+                    description: toggle.modelData.hint ?? ""
+                    checked: Themes.option(toggle.modelData.key) === true
+                    onToggled: value => Themes.setOption(toggle.modelData.key, value)
+                }
+            }
+        }
+    }
+
     Section {
         glyph: Icons.palette
         title: "Colour"

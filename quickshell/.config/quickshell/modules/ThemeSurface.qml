@@ -143,8 +143,12 @@ Loader {
     // no shortcut for it either. Empty for a surface every theme has to draw.
     property string action: ""
 
-    readonly property string surfaceUrl: root.action === "" || Themes.offers(root.action)
-        ? Themes.surface(root.file) : ""
+    // The same for a surface only some themes have, by the name the manifest
+    // gives it under "surfaces".
+    property string optional: ""
+
+    readonly property string surfaceUrl: (root.action === "" || Themes.offers(root.action))
+        && (root.optional === "" || Themes.draws(root.optional)) ? Themes.surface(root.file) : ""
 
     function build(): void {
         if (String(root.source) === root.surfaceUrl)

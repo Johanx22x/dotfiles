@@ -182,6 +182,55 @@ Singleton {
         return root.actions !== null && root.actions[action] !== undefined;
     }
 
+    // ---------------- What only some themes have ----------------------------
+    //
+    // A dock and a desktop are surfaces a theme may or may not draw, so the
+    // manifest lists the ones it has and shell.qml loads nothing for the rest.
+    // docs/adr/0005 is why this is a list and not a file every theme must ship.
+    readonly property var described: root.available.find(theme => theme.name === root.name) ?? null
+
+    function draws(surface: string): bool {
+        return root.described?.surfaces.includes(surface) ?? false;
+    }
+
+    // THE OPTIONS OF A THEME ARE DECLARED AND NOT DRAWN. The manifest says what
+    // can be chosen, Settings makes the rows out of that, and the theme reads
+    // the answer with option(). What is stored is checked against the manifest
+    // every time: a file edited by hand, or left by an older version of the
+    // theme, reads as the default and not as a value nobody draws.
+    readonly property var options: root.described?.options ?? []
+
+    readonly property var optionGroups: {
+        const groups = [];
+        for (const option of root.options) {
+            const title = option.group ?? "Options";
+            let group = groups.find(known => known.title === title);
+            if (!group)
+                groups.push(group = { title: title, options: [] });
+            group.options.push(option);
+        }
+        return groups;
+    }
+
+    function option(key: string): var {
+        const option = root.options.find(candidate => candidate.key === key);
+        if (!option)
+            return undefined;
+        const stored = Config.themeOptions?.[root.name]?.[key];
+        if (option.choices)
+            return option.choices.some(choice => choice.value === stored) ? stored : option.default;
+        if (typeof option.default === "number")
+            return typeof stored === "number" && isFinite(stored)
+                ? Math.max(option.from, Math.min(option.to, Math.round(stored))) : option.default;
+        return typeof stored === "boolean" ? stored : option.default;
+    }
+
+    function setOption(key: string, value: var): void {
+        const next = Object.assign({}, Config.themeOptions);
+        next[root.name] = Object.assign({}, next[root.name], { [key]: value });
+        Config.themeOptions = next;
+    }
+
     // ---------------- Every theme on disk, and what is wrong with it --------
     //
     // WHY THE SHELL LOOKS RATHER THAN ASKS. The colour schemes next to this in
@@ -309,6 +358,8 @@ Singleton {
                 declaredName: undefined,
                 declaredInterface: undefined,
                 actions: ({}),
+                surfaces: [],
+                options: [],
                 fault: "unreadable"
             };
         }
@@ -319,6 +370,8 @@ Singleton {
             declaredName: manifest.name,
             declaredInterface: manifest.interface,
             actions: manifest.actions ?? ({}),
+            surfaces: Array.isArray(manifest.surfaces) ? manifest.surfaces : [],
+            options: Array.isArray(manifest.options) ? manifest.options : [],
             fault: manifest.interface === root.interfaceVersion ? "" : "interface"
         };
     }
