@@ -80,13 +80,6 @@
 // MANIFEST rather than here -- because "which family draws me" is a claim a
 // theme makes about itself and not a number it picks. A theme.json that names
 // any of the three is ignored -- see the notes where each of them is read.
-//
-// WHAT THIS BUYS BEYOND THEMES, and it is the case that proves the mechanism.
-// components/SectionNote.qml is a Text whose defaults are Theme.fontSize - 1,
-// Theme.textOnSurfaceVariant and Theme.groupPadding. A Loader cannot re-base a
-// Text, so that component can never be handed to a theme through a facade the
-// way a window can -- and it does not need one: the tokens it reads are the
-// theme's now, so it follows the theme without knowing a theme exists.
 
 pragma Singleton
 
@@ -451,20 +444,8 @@ Singleton {
     readonly property int popoutMinWidth: root.token("popoutMinWidth", 220)
 
     // ---------------- Settings rail ----------------
-    // How wide the settings window's navigation sidebar is. NOT READ FROM HERE
-    // BY ANYTHING THAT DRAWS: modules/settings/SettingsChrome.qml publishes it
-    // as a property of its own and every one of the six things in
-    // modules/settings/Settings.qml anchored against the rail reads it off that
-    // facade, so the dependency stays in one file rather than in six. That
-    // facade's header has the whole account.
-    //
-    // 210 is what the window has always been, and it is a number this shell
-    // chose rather than one it inherited: a rail is as wide as its longest
-    // label plus its glyph, and "Notifications" at 11pt DemiBold with a Nerd
-    // Font pictogram in front of it is what set it. A theme whose type or
-    // whose idea of a sidebar is different needs its own number -- Windows 11
-    // ships NavigationView at OpenPaneLength 320 and its Settings app does not
-    // override it, and no amount of drawing gets there from 210.
+    // How wide the settings window's navigation sidebar is, for a theme that gives
+    // it one.
     readonly property int railWidth: root.token("railWidth", 210)
 
     // How much that rail insets its own contents by, on every side.

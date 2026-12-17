@@ -2,7 +2,7 @@
 //
 // This is the scene wheel-and-click.py drives; the whole account of what is
 // being asked and why lives in that file's header. What matters here is that
-// almost nothing below is a stand-in. `ScrollList` and `SettingsNavItem` are
+// almost nothing below is a stand-in. `ScrollList` and `NavItem` are
 // imported straight out of quickshell/ by relative path, so an edit to either
 // is an edit to what this measures -- which is the one property the bench that
 // preceded this one did not have, and the reason it agreed with a change that
@@ -27,7 +27,7 @@
 //
 // THE PLAIN FLICKABLE BESIDE IT IS THE BENCH'S OWN CALIBRATION and not a
 // second subject. It is bare QtQuick -- a Flickable with plain MouseAreas in
-// it, no ScrollList, no SettingsNavItem, nothing from this repository at all --
+// it, no ScrollList, no NavItem, nothing from this repository at all --
 // so it behaves the way Qt behaves and no change to this repository can alter
 // it. The driver asserts that a click on it right after a wheel notch is LOST.
 // That is what makes every "the click landed" above it mean something: a bench
@@ -35,7 +35,7 @@
 
 import QtQuick
 import "../quickshell/.config/quickshell/components"
-import "../quickshell/.config/quickshell/modules/settings"
+import "../quickshell/.config/quickshell/themes/genesis/settings"
 
 Item {
     id: scene
@@ -46,7 +46,7 @@ Item {
     height: 580
 
     // The rail panel, at genesis's numbers. Settings.qml takes both off
-    // modules/settings/SettingsChrome.qml, which reads `Theme.railWidth` and
+    // themes/genesis/settings/Settings.qml, which reads `Theme.railWidth` and
     // `Theme.railPadding` -- tokens a theme.json may set, falling back to
     // exactly these. Written out here rather than read, because this bench is
     // about a wheel event and a click and needs one fixed rail to measure them
@@ -85,14 +85,9 @@ Item {
     // question from every other one on this bench and has to be asked
     // separately.
     //
-    // SettingsNavItem is a facade. It keeps the width rule, the height floor
-    // and -- the whole point -- the MouseArea whose preventStealing is half of
-    // what is measured here; the pill, the glyph and the label are loaded out
-    // of themes/<theme>/components/SettingsNavItem.qml at runtime. So a theme
-    // file that does not load leaves EVERY assertion below passing: the floor
-    // holds each entry at Theme.groupHeight, the list is still 530 tall, the
-    // wheel still moves it and the click still lands on an entry that draws
-    // nothing at all.
+    // The entry and its drawing are one file, so an entry that cannot be built is
+    // an error the driver sees. One that is built and comes out blank is not:
+    // every wheel notch and every click would behave the same.
     //
     // AN ENTRY COUNTS ONCE, however many Texts the drawing puts in it. The
     // number of Texts is the theme's business -- genesis draws two, a glyph
@@ -104,12 +99,8 @@ Item {
     // tests/scrollbar-target.py: a bench whose subject is invisible measures
     // nothing and says so.
     //
-    // COUNTED ONCE, ON COMPLETION, AND NOT BOUND. The Loader in the facade is
-    // synchronous and builds inside its own Component.onCompleted, and a
-    // child completes before its parent -- so by the time this runs every
-    // entry's drawing is either there or it never was. A binding over
-    // `children` would re-run on every delegate the Repeater makes and answer
-    // the same thing more expensively.
+    // Counted once, on completion, and not bound: a binding over `children` would
+    // re-run on every delegate the Repeater makes and answer the same thing.
     property int railDrawn: 0
 
     function hasText(item: var): bool {
@@ -204,9 +195,10 @@ Item {
                 Repeater {
                     model: scene.entryLabels
 
-                    // THE REAL SettingsNavItem, out of quickshell/. Its
+                    // THE REAL NavItem, out of the theme's settings window. Its
                     // preventStealing is half of what is under test.
-                    SettingsNavItem {
+                    NavItem {
+                        width: parent?.width ?? 0
                         required property var modelData
                         required property int index
 
@@ -246,7 +238,7 @@ Item {
             Repeater {
                 model: scene.entryLabels
 
-                // Deliberately NOT SettingsNavItem. This has no
+                // Deliberately NOT NavItem. This has no
                 // preventStealing and no wheel handler above it, so it is what
                 // an entry in a Flickable does when nothing in this repository
                 // has intervened -- which is to lose the click.

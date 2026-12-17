@@ -87,10 +87,11 @@ this directory is where the split is argued and where the ones that did NOT
 cross are named. The half that never moved is still the half that argument was
 about -- the objects with nothing to draw, the windows, the grabs.
 
-**`modules/settings/`, pages included.** A settings page is content: it is a
-list of what can be changed, and every row of it is wired to a property
-somewhere else. Its chrome is entangled with that list today and separating the
-two is not a move, it is a rewrite.
+**What the settings say.** A page in `modules/settings/pages/` is a list of what can
+be changed, made of the types in `modules/settings/model/`, and none of those has a
+size, a colour or a position. The window, the rail, the spacing and the drawing of
+every kind of row are this theme's, in `settings/`, where `ItemDrawing.qml` says
+which file draws which kind. `docs/adr/0004` is why it is cut there.
 
 **The singletons that measure or decide rather than draw.** `Spectrum` spawns
 `cava` and publishes eighty numbers; `SystemStats` reads the machine;
@@ -146,7 +147,7 @@ older shape. `name` is a label; the directory is what the shell loads from.
 
 `Config.theme` names the directory. `modules/Themes.qml` turns that name into
 URLs and reads the manifest; `modules/ThemeSurface.qml` loads one file out of
-the current theme; `shell.qml` builds seven of those and hands none of them a
+the current theme; `shell.qml` builds eight of those and hands none of them a
 theme name. The name can change while the shell is up: the surfaces are rebuilt
 and the old ones destroyed, with no config reload -- true of a theme on
 `shell.qml`'s import list and of one that is not. A theme whose manifest cannot
@@ -204,7 +205,7 @@ one after a re-clone.
 ## THE HONEST LIMIT
 
 **The manifest does not yet say what a theme provides.** The host builds the
-same seven surfaces whatever the theme is, from a list of paths written in
+same eight surfaces whatever the theme is, from a list of paths written in
 `shell.qml`, so a theme without a cheatsheet has no way to say so and a theme
 with a surface of its own has no way to offer one. `modules/Surfaces.qml` will
 already take an extra member through `register()`; nothing hands it one.

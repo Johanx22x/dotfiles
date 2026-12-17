@@ -119,6 +119,7 @@ import qs.themes.genesis.island
 import qs.themes.genesis.launcher
 import qs.themes.genesis.notifications
 import qs.themes.genesis.powermenu
+import qs.themes.genesis.settings
 import qs.themes.genesis.wallpaper
 import qs.themes.windows
 import qs.themes.windows.bar
@@ -127,6 +128,7 @@ import qs.themes.windows.components
 import qs.themes.windows.launcher
 import qs.themes.windows.notifications
 import qs.themes.windows.powermenu
+import qs.themes.windows.settings
 import qs.themes.windows.wallpaper
 //qmllint enable unused-imports
 
@@ -227,6 +229,12 @@ ShellRoot {
     // no shortcuts to press until it has run.
     Scope {
         Component.onCompleted: Actions.armed
+    }
+
+    // The pages are built the first time the settings are opened, by something that
+    // has to be there to notice.
+    Scope {
+        Component.onCompleted: SettingsModel.armed
     }
 
     // A MONITOR THAT COMES BACK GETS ITS VIDEO WALLPAPER BACK. One of the two
@@ -337,7 +345,10 @@ ShellRoot {
     // here that is not: everything above is a layer surface, which belongs to
     // one screen and has to be told which. This is an ordinary window -- the
     // compositor decides where it opens, the same way it does for a terminal.
-    Settings {}
+    ThemeSurface {
+        file: "settings/Settings.qml"
+        modelData: null
+    }
 
     // Rounded display corners, on EVERY monitor -- they belong to the panel
     // edge, not to the bar, so they are not filtered by model.

@@ -3,11 +3,10 @@
 
 import QtQuick
 import qs
-import qs.components
-import qs.modules.settings
+import qs.modules.settings.model
 import qs.modules.notifications
 
-SettingsPage {
+Page {
     id: root
 
     title: "Notifications"
@@ -24,8 +23,7 @@ SettingsPage {
     //
     // The order is the spec's own, 0 to 2, so the row you want is where its
     // urgency is rather than where somebody thought it belonged.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.clock
         title: "Timeout by urgency"
 
@@ -87,9 +85,7 @@ SettingsPage {
         // ONCE, UNDER THE THREE, rather than repeated in each row's note:
         // this is true of all of them, and a sentence that appears three
         // times reads as three different sentences that have to be compared.
-        SectionNote {
-            topPadding: 4
-            bottomPadding: 4
+        Note {
 
             text: "These are for senders with no opinion of their own. One "
                 + "that asks for a specific timeout still gets it, and "
@@ -99,8 +95,7 @@ SettingsPage {
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Do not disturb"
 
         // THE SAME SWITCH AS THE NOTIFICATION PANEL'S AND THE SAME KEY, not

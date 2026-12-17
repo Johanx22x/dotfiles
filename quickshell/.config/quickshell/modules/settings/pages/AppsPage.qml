@@ -21,13 +21,15 @@
 // thousand lines of prose in it that this window must not rewrite. Same
 // boundary desktop-tweak's header draws.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Io
 import QtQuick
 import qs
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Apps"
@@ -92,8 +94,8 @@ SettingsPage {
     // Asked when the page is looked at rather than once at startup: every page
     // in this window is built and kept alive, and mimeapps.list can have been
     // changed from a terminal since the last visit.
-    onVisibleChanged: {
-        if (visible && !handlerQuery.running)
+    onOnScreenChanged: {
+        if (root.onScreen && !handlerQuery.running)
             handlerQuery.running = true;
     }
 
@@ -138,191 +140,55 @@ SettingsPage {
         onExited: handlerQuery.running = true
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.apps
         title: "Opens with"
 
-        Column {
-            width: parent.width
-            spacing: 2
+        Repeat {
+            model: root.roles
+            key: "key"
 
-            Repeater {
-                model: root.roles
+            Group {
+                id: role
 
-                delegate: Column {
-                    id: roleRow
+                required property var modelData
 
-                    required property var modelData
+                readonly property string handler: root.handlers[role.modelData.key] ?? ""
 
-                    readonly property string key: roleRow.modelData.key
-                    readonly property string handler: root.handlers[roleRow.key] ?? ""
-                    readonly property bool expanded: root.expandedRole === roleRow.key
+                glyph: role.modelData.glyph
+                label: role.modelData.label
+                detail: root.displayName(role.handler) || "Nothing"
 
-                    width: parent.width
-                    spacing: 2
+                collapsible: true
+                expanded: root.expandedRole === role.modelData.key
+                onToggled: root.open(role.modelData.key)
 
-                    Rectangle {
-                        width: parent.width
-                        implicitHeight: 34
-                        radius: Theme.groupRadius
-                        color: rowMouse.containsMouse || roleRow.expanded
-                            ? Theme.surfaceContainerHigh : "transparent"
+                Note {
+                    visible: root.loadingCandidates || root.candidates.length === 0
+                    tone: "muted"
+                    text: root.loadingCandidates
+                        ? "Looking…"
+                        : "Nothing installed declares that it opens these."
+                }
 
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animDuration }
-                        }
+                Repeat {
+                    // Empty while it is closed, so seven roles are not seven lists.
+                    model: role.expanded ? root.candidates : []
 
-                        Text {
-                            id: roleGlyph
+                    ListRow {
+                        id: candidate
 
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
+                        required property string modelData
 
-                            text: roleRow.modelData.glyph
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.iconSize
-                            color: Theme.textOnSurfaceVariant
+                        compact: true
+                        label: root.displayName(candidate.modelData)
+                        selected: candidate.modelData === role.handler
 
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        Text {
-                            anchors.left: roleGlyph.right
-                            anchors.leftMargin: Theme.itemSpacing
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: roleRow.modelData.label
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize
-                            font.weight: Theme.fontWeight
-                            color: Theme.textOnSurface
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        Text {
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            // "Nothing" and not an empty right-hand side: a
-                            // role with no handler is a real state -- opening
-                            // that kind of file does nothing at all -- and a
-                            // blank looks like the page failed to read it.
-                            text: root.displayName(roleRow.handler) || "Nothing"
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize - 1
-                            color: roleRow.expanded ? Theme.primary : Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        MouseArea {
-                            id: rowMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.open(roleRow.key)
-                        }
-                    }
-
-                    // ---------------- The choices ----------------
-                    //
-                    // INLINE AND NOT A MENU, for the reason the network page
-                    // gives about its password field: which role is being
-                    // changed must not be in doubt while choosing, and a
-                    // popup covering the list takes that away exactly when it
-                    // is needed.
-                    Column {
-                        width: parent.width
-                        visible: roleRow.expanded
-                        spacing: 2
-
-                        Text {
-                            visible: root.loadingCandidates || root.candidates.length === 0
-
-                            x: Theme.groupPadding + Theme.iconSize + Theme.itemSpacing
-                            topPadding: 2
-                            bottomPadding: 4
-
-                            text: root.loadingCandidates
-                                ? "Looking…"
-                                : "Nothing installed declares that it opens these."
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize - 2
-                            color: Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        Repeater {
-                            model: roleRow.expanded ? root.candidates : []
-
-                            delegate: Rectangle {
-                                id: choice
-
-                                required property var modelData
-
-                                readonly property bool chosen: choice.modelData === roleRow.handler
-
-                                width: parent.width
-                                implicitHeight: 28
-                                radius: Theme.groupRadius
-                                color: choiceMouse.containsMouse
-                                    ? Theme.surfaceContainerHighest : "transparent"
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-
-                                Text {
-                                    // Indented past the role's glyph, so the
-                                    // list reads as belonging to the row above
-                                    // it rather than as more roles.
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.groupPadding + Theme.iconSize + Theme.itemSpacing
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: Theme.groupPadding
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    text: root.displayName(choice.modelData)
-                                    elide: Text.ElideRight
-                                    font.family: Theme.fontFamily
-                                    font.pointSize: Theme.fontSize - 1
-                                    font.weight: choice.chosen ? Font.Bold : Theme.fontWeight
-                                    color: choice.chosen ? Theme.primary : Theme.textOnSurface
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.animDuration }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: choiceMouse
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-
-                                    onClicked: {
-                                        setter.command = ["default-apps", "set",
-                                            roleRow.key, choice.modelData];
-                                        setter.running = true;
-                                        root.expandedRole = "";
-                                    }
-                                }
-                            }
+                        onChosen: {
+                            setter.command = ["default-apps", "set",
+                                role.modelData.key, candidate.modelData];
+                            setter.running = true;
+                            root.expandedRole = "";
                         }
                     }
                 }

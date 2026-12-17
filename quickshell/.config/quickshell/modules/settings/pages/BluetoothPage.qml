@@ -28,17 +28,14 @@
 // DiscoverableTimeout the visibility row explains -- but the only bluetoothctl
 // that runs from this file is the one the user asks for by name.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell.Bluetooth
 import QtQuick
 import qs
-import qs.components
-// SettingsPage lives one directory UP, and QML's implicit import covers a
-// file's own directory only -- without this line the root element below is an
-// unknown type and the page fails to load. The other imports are the
-// shell-wide ones every file here takes.
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Bluetooth"
@@ -57,9 +54,6 @@ SettingsPage {
     // yet. Every read below tolerates that rather than guarding it once.
     readonly property var adapter: Bluetooth.defaultAdapter
 
-    // NOT called `state`. Item already has a `state` -- the string naming the
-    // current State block -- and shadowing it on the page root is how you get a
-    // page whose transitions silently stop working.
     readonly property int adapterState: root.adapter?.state ?? BluetoothAdapterState.Disabled
     readonly property bool radioOn: root.adapter?.enabled ?? false
 
@@ -96,32 +90,17 @@ SettingsPage {
 
     // ---------------- Discovery lifetime ----------------
     //
-    // THE PAGE BEING ON SCREEN, AND THAT IS THE WHOLE TRAP. The settings window
-    // builds every page at startup and keeps them all alive, showing one at a
-    // time. So a page nobody is looking at is still fully constructed with its
-    // bindings live, and would happily leave the adapter scanning forever if
-    // this were tied to anything else.
+    // ONLY WHILE THE PAGE IS ON SCREEN. The page exists, with its bindings live,
+    // from the first time the settings are opened until the shell ends, so tied
+    // to anything else this would leave the adapter scanning for ever.
     //
-    // It has to go off when the page is left, and this is not a tidiness
-    // argument. A discovering adapter keeps the radio transmitting inquiry
-    // scans, which costs power on both ends -- a connected headset's battery
-    // included -- and it keeps appending every LE beacon in range to
-    // Bluetooth.devices, so the list the user comes back to is longer and
-    // worse every minute it was left running.
+    // That is not a tidiness argument. A discovering adapter keeps the radio
+    // transmitting inquiry scans, which costs power on both ends -- a connected
+    // headset's battery included -- and it keeps appending every LE beacon in
+    // range to Bluetooth.devices, so the list the user comes back to is longer
+    // and worse every minute it was left running.
     //
-    // `Component.onCompleted` is therefore wrong (it fires once, for a page
-    // nobody is looking at), and so is the window being open on its own: the
-    // other pages are open too.
-    //
-    // AND `root.visible` IS NOT ENOUGH EITHER, WHICH IS WHAT THIS SAID UNTIL
-    // NOW. It answers "is this the selected page", not "is anyone looking":
-    // hiding a window does not make its content item invisible in Qt, so the
-    // selected page stayed visible=true with the settings window shut and this
-    // adapter kept transmitting inquiry scans until the shell was restarted --
-    // the exact cost the paragraph above says must not be paid. `root.onScreen`
-    // is that flag AND the window being open; see SettingsPage.qml.
-    //
-    // A Binding and not an onVisibleChanged handler, for the reason NetworkPage
+    // A Binding and not an onOnScreenChanged handler, for the reason NetworkPage
     // gives about its scanner: the adapter arrives over D-Bus and can appear
     // AFTER the page is built, and a handler that already fired would never
     // notice. A binding re-evaluates when `adapter` stops being null -- and
@@ -140,36 +119,18 @@ SettingsPage {
     // and the switch is there to stop it without leaving.
     property bool scanning: true
 
-    // ---------------- List ceiling ----------------
-    //
-    // Both lists, one number. The count of rows is decided by whatever the air
-    // happens to be carrying, so a card that grows to fit them is a card whose
-    // height is set by the neighbours -- and here it would also set the height
-    // of the window, which would then resize on the way to this page.
-    //
-    // 180 is five rows: enough to see the top of a list that is already sorted
-    // so the useful rows are at the top. The network page's 200 is the same
-    // decision made for a taller row; the two pages agree on the shape of the
-    // rule, not on the number.
-    readonly property int listCeiling: 180
-
     // ---------------- Names ----------------
     //
     // `||` AND NOT `??`, which is the trap in this particular API. Both `name`
     // and `deviceName` are QString in the type registration, so a device that
     // has not reported a name arrives as an EMPTY STRING, not as null or
     // undefined -- and `??` only falls through on those two. Written with `??`
-    // this returns "" and the row draws a blank line where the device should
+    // this returns "" and the row is blank where the device should
     // be. It is a fact about the TYPES and not about this page: anywhere that
     // falls back through a QString coming out of a Quickshell backend wants
     // `||`, and `??` there is a bug that only shows itself on a device that
     // never reported a name.
-    // The parameter carries no type annotation, unlike every other function on
-    // this page: `device: var` is what it would want to say, and qmlformat
-    // cannot parse that annotation -- no other file here uses one either. An
-    // unannotated parameter costs nothing and keeps the file in the same
-    // syntactic class as its neighbours.
-    function displayName(device): string {
+    function displayName(device: var): string {
         if (!device)
             return "";
         return device.name || device.deviceName || device.address || "Unknown device";
@@ -207,8 +168,7 @@ SettingsPage {
     }
 
     // ---------------- Radio ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Adapter"
 
         ToggleRow {
@@ -216,10 +176,10 @@ SettingsPage {
             label: "Bluetooth"
             checked: root.radioOn
 
-            // Dimmed for the two states that PERSIST and cannot be clicked out
+            // Disabled for the two states that PERSIST and cannot be clicked out
             // of, and deliberately not for Enabling/Disabling. Powering a
-            // controller up takes about a second, and greying the row for that
-            // second reads as a glitch rather than as information; the caption
+            // controller up takes about a second, and disabling the row for that
+            // second reads as a glitch rather than as information; the line
             // below says what is happening instead. Blocked, by contrast, lasts
             // until something outside this window is touched.
             enabled: root.adapter !== null && root.adapterState !== BluetoothAdapterState.Blocked
@@ -230,14 +190,12 @@ SettingsPage {
             }
         }
 
-        // ONE Text and not one per case. The four states below differ in
-        // urgency and in nothing else -- same place, same width, same wrap --
-        // so splitting them would be four near-identical blocks whose only
-        // real difference is a colour, which is what the colour binding is.
-        SectionNote {
-            visible: text !== ""
+        Note {
+            id: adapterNote
 
-            topPadding: 2
+            visible: adapterNote.text !== ""
+            tone: !root.adapter || root.adapterState === BluetoothAdapterState.Blocked
+                ? "warning" : "muted"
 
             text: {
                 if (!root.adapter)
@@ -260,10 +218,6 @@ SettingsPage {
                     return "";
                 }
             }
-
-            color: !root.adapter || root.adapterState === BluetoothAdapterState.Blocked
-                ? Theme.warning
-                : Theme.textOnSurfaceVariant
         }
 
         // Only when the radio is on, because it is the radio's own setting:
@@ -298,10 +252,8 @@ SettingsPage {
         // is not taken: leaving a machine permanently announcing itself is a
         // decision for the person who owns it, not a side effect of flipping a
         // switch labelled "visible".
-        SectionNote {
+        Note {
             visible: root.radioOn && (root.adapter?.discoverable ?? false)
-
-            topPadding: 2
 
             text: {
                 const timeout = root.adapter?.discoverableTimeout ?? 0;
@@ -314,18 +266,16 @@ SettingsPage {
     }
 
     // ---------------- Paired ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "My devices"
 
         // Each case is a different thing to do about it, which is why this is
         // not one "nothing here": the radio being off is fixed by the switch
         // above, and an empty list is fixed in the section below.
-        SectionNote {
-            visible: text !== ""
+        Note {
+            id: pairedNote
 
-            topPadding: 4
-
+            visible: pairedNote.text !== ""
             text: {
                 if (!root.adapter)
                     return "No adapter, so nothing can be paired.";
@@ -337,277 +287,75 @@ SettingsPage {
             }
         }
 
-        ScrollList {
-            id: pairedList
+        Group {
+            long: true
 
-            width: parent.width
-            height: Math.min(pairedEntries.implicitHeight, root.listCeiling)
+            Repeat {
+                model: root.radioOn ? root.pairedDevices : []
 
-            // `visible: height > 0`, on the side of ScrollList's rule where
-            // the line is safe: the latch needs the height to come from the
-            // parent being hidden, and this one comes from the Column inside.
-            // Driven with a stand-in model emptied and refilled, page visible
-            // and page not -- the list came back at full height each time. A
-            // stand-in because emptying the real one means toggling the
-            // adapter on a live session.
-            visible: height > 0
-            contentHeight: pairedEntries.implicitHeight
+                ListRow {
+                    id: paired
 
-            // A Repeater in a Flickable and not a ListView, the same trade
-            // NetworkPage documents: ListView recycles delegates as they
-            // scroll, which is right for a thousand rows and pointless for the
-            // handful of devices a machine is ever paired with -- and recycling
-            // is what would hand a half-hovered Forget chip to a different
-            // device on the way past.
-            Column {
-                id: pairedEntries
+                    required property var modelData
 
-                width: pairedList.width
-                spacing: 2
+                    readonly property var deviceState: paired.modelData?.state
+                    readonly property real level: paired.modelData?.battery ?? 1
 
-                Repeater {
-                    model: root.radioOn ? root.pairedDevices : []
+                    glyph: root.deviceGlyph(paired.modelData?.icon ?? "")
+                    label: root.displayName(paired.modelData)
+                    selected: paired.modelData?.connected ?? false
+                    busy: paired.deviceState === BluetoothDeviceState.Connecting
+                        || paired.deviceState === BluetoothDeviceState.Disconnecting
 
-                    delegate: Rectangle {
-                        id: paired
+                    // Toned only once it is worth acting on. A percentage that is
+                    // amber at 90% is one nobody reads by the second week.
+                    reading: paired.modelData?.batteryAvailable
+                        ? `${Math.round(paired.level * 100)}%` : ""
+                    readingTone: paired.level <= 0.15 ? "critical"
+                        : paired.level <= 0.3 ? "warning" : "normal"
 
-                        required property var modelData
+                    // Says what a click will do, or what is already happening.
+                    mark: {
+                        switch (paired.deviceState) {
+                        case BluetoothDeviceState.Connecting:
+                            return "connecting…";
+                        case BluetoothDeviceState.Disconnecting:
+                            return "disconnecting…";
+                        case BluetoothDeviceState.Connected:
+                            return "connected";
+                        default:
+                            return "connect";
+                        }
+                    }
 
-                        readonly property bool isConnected: paired.modelData?.connected ?? false
+                    // Spelled out rather than given a glyph, as on the network
+                    // page: it throws away the pairing keys.
+                    buttons: [{ id: "forget", text: "Forget", danger: true }]
+                    onPressed: paired.modelData?.forget()
 
-                        width: pairedEntries.width
-                        implicitHeight: 36
-                        radius: Theme.groupRadius
+                    onChosen: {
+                        const device = paired.modelData;
+                        if (!device)
+                            return;
 
-                        color: pairedMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animDuration }
+                        if (device.connected) {
+                            device.disconnect();
+                            return;
                         }
 
-                        Text {
-                            id: pairedGlyph
-
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: root.deviceGlyph(paired.modelData?.icon ?? "")
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.iconSize
-                            color: paired.isConnected ? Theme.primary : Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        Row {
-                            id: pairedNameRow
-
-                            anchors.left: pairedGlyph.right
-                            anchors.leftMargin: Theme.itemSpacing
-                            anchors.right: pairedActions.left
-                            anchors.rightMargin: Theme.itemSpacing
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                // Bounded rather than left to elide against the
-                                // row: a Row hands each child whatever width it
-                                // asks for, so a long device name would push
-                                // the battery reading out past the right edge
-                                // instead of eliding. The battery's width is
-                                // subtracted only when it is showing, because
-                                // an invisible child takes no space in a Row.
-                                width: Math.min(implicitWidth, pairedNameRow.width - (battery.visible ? battery.width + pairedNameRow.spacing : 0))
-                                elide: Text.ElideRight
-
-                                text: root.displayName(paired.modelData)
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize
-                                font.weight: paired.isConnected ? Font.Bold : Theme.fontWeight
-                                color: paired.isConnected ? Theme.primary : Theme.textOnSurface
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-                            }
-
-                            // For a headset this is the single most useful
-                            // number about it, which is why it sits next to the
-                            // name rather than in the status column on the
-                            // right where it would be competing with what a
-                            // click does.
-                            //
-                            // Coloured only once it is worth acting on. A
-                            // percentage that is amber at 90% is a percentage
-                            // nobody reads by the second week, so the neutral
-                            // tone carries every level that does not need
-                            // anything doing about it.
-                            Text {
-                                id: battery
-
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: paired.modelData?.batteryAvailable ?? false
-
-                                text: `${Math.round((paired.modelData?.battery ?? 0) * 100)}%`
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize - 2
-                                color: {
-                                    const level = paired.modelData?.battery ?? 1;
-                                    if (level <= 0.15)
-                                        return Theme.critical;
-                                    if (level <= 0.3)
-                                        return Theme.warning;
-                                    return Theme.outline;
-                                }
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-                            }
-                        }
-
-                        Row {
-                            id: pairedActions
-
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.groupPadding - 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            // Forget. Spelled out rather than given a glyph,
-                            // the same call the network page's chip makes and
-                            // for the same reason: it throws away the pairing
-                            // keys, and every icon that could stand for that (a
-                            // bin, a cross) is also the icon for "close this".
-                            // A word cannot be misread.
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                implicitWidth: forgetLabel.implicitWidth + 16
-                                implicitHeight: 22
-                                radius: height / 2
-
-                                color: forgetMouse.containsMouse ? Theme.critical : "transparent"
-                                border.width: 1
-                                border.color: forgetMouse.containsMouse ? Theme.critical : Theme.outlineVariant
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-
-                                Behavior on border.color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-
-                                Text {
-                                    id: forgetLabel
-
-                                    anchors.centerIn: parent
-                                    text: "Forget"
-                                    font.family: Theme.fontFamily
-                                    font.pointSize: Theme.fontSize - 2
-                                    // Paired with the fill behind it, as M3
-                                    // requires: on the critical red it has to
-                                    // be textOnCritical, never textOnSurface.
-                                    color: forgetMouse.containsMouse ? Theme.textOnCritical : Theme.textOnSurfaceVariant
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.animDuration }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: forgetMouse
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-
-                                    onClicked: {
-                                        if (paired.modelData)
-                                            paired.modelData.forget();
-                                    }
-                                }
-                            }
-
-                            // Says what a click will do rather than repeating
-                            // what the row already shows -- the accent on the
-                            // name has already said "connected" to anyone
-                            // looking at the list rather than reading it.
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                text: {
-                                    switch (paired.modelData?.state) {
-                                    case BluetoothDeviceState.Connecting:
-                                        return "connecting…";
-                                    case BluetoothDeviceState.Disconnecting:
-                                        return "disconnecting…";
-                                    case BluetoothDeviceState.Connected:
-                                        return "connected";
-                                    default:
-                                        return "connect";
-                                    }
-                                }
-
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize - 2
-                                color: Theme.outline
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.recolorDuration }
-                                }
-                            }
-                        }
-
-                        // Behind the chip above, exactly as the island's list
-                        // and the network page do it: reaching for Forget must
-                        // never also connect. z: -1 puts this under every
-                        // sibling, and none of the others take a click.
-                        MouseArea {
-                            id: pairedMouse
-
-                            anchors.fill: parent
-                            z: -1
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-
-                            onClicked: {
-                                const device = paired.modelData;
-                                if (!device)
-                                    return;
-
-                                if (device.connected) {
-                                    device.disconnect();
-                                    return;
-                                }
-
-                                // TRUSTED ON THE WAY IN, and this is the fix
-                                // for a real failure rather than a nicety. An
-                                // untrusted device connects, and then BlueZ
-                                // does not bring its audio profiles up on its
-                                // own: the AirPods here appeared in
-                                // `bluetoothctl` as connected while PipeWire
-                                // had no sink for them at all, and they only
-                                // became an output after a second, manual
-                                // "connect the audio" from a tray menu.
-                                //
-                                // Deliberately connecting a device from this
-                                // window IS the statement that it is trusted;
-                                // making that a separate step somewhere else
-                                // is asking the same question twice. The row
-                                // shows the flag, so it is visible rather than
-                                // magic, and Forget clears it with everything
-                                // else.
-                                device.trusted = true;
-                                device.connect();
-                            }
-                        }
+                        // TRUSTED ON THE WAY IN, and this is the fix for a real
+                        // failure rather than a nicety. An untrusted device
+                        // connects, and then BlueZ does not bring its audio
+                        // profiles up on its own: the AirPods here appeared in
+                        // `bluetoothctl` as connected while PipeWire had no sink
+                        // for them at all, and they only became an output after a
+                        // second, manual "connect the audio" from a tray menu.
+                        //
+                        // Deliberately connecting a device from this window IS
+                        // the statement that it is trusted; Forget clears it with
+                        // everything else.
+                        device.trusted = true;
+                        device.connect();
                     }
                 }
             }
@@ -615,37 +363,17 @@ SettingsPage {
     }
 
     // ---------------- Unpaired ----------------
-    SettingsSection {
-        width: parent.width
+    Section {
         title: "Available devices"
 
-        // THE LIMIT, IN FRONT OF THE USER, and a plain line rather than a
-        // Tooltip on an info mark. Two reasons, in order of weight:
-        //
-        //   - A tooltip has to be hovered, so it is only found by someone who
-        //     already suspects there is something to know. This is the opposite
-        //     case: it has to be read BEFORE the first click, because the
-        //     failure it describes is a pairing attempt that never finishes and
-        //     never says why.
-        //   - It would be explaining the section, not a row, and there is no
-        //     row here for the mark to belong to.
-        //
-        // THERE WAS A THIRD AND IT NO LONGER HOLDS, which is worth writing
-        // down so nobody cites it again. It read that Tooltip.qml "calls
-        // itself wrong for one at the very bottom", and that section is the
-        // bottom of the page. Tooltip.qml no longer says any such thing: it is
-        // still clipped by the first ancestor with clip: true -- the Flickable
-        // holding the pages -- but it now decides its own placement and flips
-        // ABOVE the row when there is no room below, so the bottom of a page
-        // is precisely the case it was rewritten to get right. The two reasons
-        // above are the whole of the argument now.
+        // A PLAIN LINE AND NOT A HINT: it has to be read BEFORE the first click,
+        // because the failure it describes is a pairing attempt that never
+        // finishes and never says why.
         //
         // Kept to what someone can act on. The reason there is no agent is in
         // this file's header, where it belongs; here it only has to say what
         // will not work and where the job lives instead.
-        SectionNote {
-            topPadding: 4
-
+        Note {
             text: "Pairing from this window only works for devices that pair without asking a question. "
                 + "There is no way to answer a PIN or a \"do these numbers match?\" confirmation here, "
                 + "so those attempts stall silently — pair them with bluetoothctl instead."
@@ -655,55 +383,9 @@ SettingsPage {
         // is only honest if the way round it is one click away. NetworkPage
         // does the same with nm-connection-editor, for the enterprise and
         // hidden rows it cannot build a profile for -- see its header.
-        //
-        // `kitty -e` because bluetoothctl is a terminal program with a prompt
-        // that has to be typed at; the launcher already spawns terminal entries
-        // exactly this way, and kitty is this setup's terminal everywhere else
-        // in the config.
-        Item {
-            width: parent.width
-            height: 30
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.groupPadding
-                anchors.verticalCenter: parent.verticalCenter
-
-                implicitWidth: ctlLabel.implicitWidth + 20
-                implicitHeight: 24
-                radius: height / 2
-
-                color: ctlMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent"
-                border.width: 1
-                border.color: Theme.outlineVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
-
-                Text {
-                    id: ctlLabel
-
-                    anchors.centerIn: parent
-                    text: "Open bluetoothctl"
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize - 2
-                    color: Theme.textOnSurfaceVariant
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.recolorDuration }
-                    }
-                }
-
-                MouseArea {
-                    id: ctlMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Terminal.run(["bluetoothctl"])
-                }
-            }
+        ButtonsRow {
+            buttons: [{ id: "bluetoothctl", text: "Open bluetoothctl", glyph: Icons.terminal }]
+            onPressed: Terminal.run(["bluetoothctl"])
         }
 
         // The scan switch. It writes root.scanning and never `discovering`
@@ -718,11 +400,10 @@ SettingsPage {
             onToggled: value => root.scanning = value
         }
 
-        SectionNote {
-            visible: text !== ""
+        Note {
+            id: scanNote
 
-            topPadding: 4
-
+            visible: scanNote.text !== ""
             text: {
                 if (!root.radioOn)
                     return "";
@@ -734,196 +415,49 @@ SettingsPage {
             }
         }
 
-        ScrollList {
-            id: availableList
+        Group {
+            long: true
 
-            width: parent.width
-            height: Math.min(availableEntries.implicitHeight, root.listCeiling)
+            Repeat {
+                model: root.radioOn ? root.availableDevices : []
 
-            // Safe for the same reason as the paired list above, and driven
-            // the same way and with the same stand-in: a list that goes empty
-            // and fills again is not held shut.
-            visible: height > 0
-            contentHeight: availableEntries.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
+                ListRow {
+                    id: available
 
-            Column {
-                id: availableEntries
+                    required property var modelData
 
-                width: availableList.width
-                spacing: 2
+                    readonly property bool isPairing: available.modelData?.pairing ?? false
 
-                Repeater {
-                    model: root.radioOn ? root.availableDevices : []
+                    // No address beside the name: displayName already falls back
+                    // to it for a device that has not reported one.
+                    glyph: root.deviceGlyph(available.modelData?.icon ?? "")
+                    label: root.displayName(available.modelData)
+                    busy: available.isPairing
+                    mark: available.isPairing ? "pairing…" : "pair"
 
-                    delegate: Rectangle {
-                        id: available
+                    // Cancel is the ONLY way out of a stalled attempt. A pairing
+                    // that is waiting for a PIN this window cannot show will
+                    // otherwise sit there until BlueZ times it out, and until it
+                    // does, the device refuses every other attempt -- including
+                    // bluetoothctl's.
+                    buttons: available.isPairing ? [{ id: "cancel", text: "Cancel" }] : []
+                    onPressed: available.modelData?.cancelPair()
 
-                        required property var modelData
+                    onChosen: {
+                        const device = available.modelData;
 
-                        readonly property bool isPairing: available.modelData?.pairing ?? false
+                        // A second click on a row that is already pairing does NOT
+                        // cancel. That is Cancel's job, and calling pair() again
+                        // mid-attempt is how you end up with two outstanding
+                        // requests to a device that could not answer the first.
+                        if (!device || device.pairing)
+                            return;
 
-                        width: availableEntries.width
-                        implicitHeight: 36
-                        radius: Theme.groupRadius
-
-                        color: availableMouse.containsMouse || available.isPairing
-                            ? Theme.surfaceContainerHigh
-                            : "transparent"
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animDuration }
-                        }
-
-                        Text {
-                            id: availableGlyph
-
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: root.deviceGlyph(available.modelData?.icon ?? "")
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.iconSize
-                            color: available.isPairing ? Theme.primary : Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        // No address shown beside the name. displayName already
-                        // falls back to the address for a device that has not
-                        // reported one, so printing it as well would mean every
-                        // named row carrying seventeen characters of hex that
-                        // identify nothing anyone is looking for.
-                        Text {
-                            anchors.left: availableGlyph.right
-                            anchors.leftMargin: Theme.itemSpacing
-                            anchors.right: availableActions.left
-                            anchors.rightMargin: Theme.itemSpacing
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: root.displayName(available.modelData)
-                            elide: Text.ElideRight
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize
-                            font.weight: Theme.fontWeight
-                            color: Theme.textOnSurface
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        Row {
-                            id: availableActions
-
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.groupPadding - 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            // Cancel is the ONLY way out of a stalled attempt,
-                            // which is why it is a chip and not another use of
-                            // the row. A pairing that is waiting for a PIN this
-                            // window cannot show will otherwise sit there until
-                            // BlueZ times it out, and until it does, the device
-                            // refuses every other attempt -- including
-                            // bluetoothctl's.
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: available.isPairing
-
-                                implicitWidth: cancelLabel.implicitWidth + 16
-                                implicitHeight: 22
-                                radius: height / 2
-
-                                color: cancelMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent"
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.animDuration }
-                                }
-
-                                Text {
-                                    id: cancelLabel
-
-                                    anchors.centerIn: parent
-                                    text: "Cancel"
-                                    font.family: Theme.fontFamily
-                                    font.pointSize: Theme.fontSize - 2
-                                    color: Theme.textOnSurfaceVariant
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.recolorDuration }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: cancelMouse
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-
-                                    onClicked: {
-                                        if (available.modelData)
-                                            available.modelData.cancelPair();
-                                    }
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                text: available.isPairing ? "pairing…" : "pair"
-                                font.family: Theme.fontFamily
-                                font.pointSize: Theme.fontSize - 2
-                                color: Theme.outline
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Theme.recolorDuration }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: availableMouse
-
-                            anchors.fill: parent
-                            z: -1
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-
-                            onClicked: {
-                                const device = available.modelData;
-                                if (!device)
-                                    return;
-
-                                // A second click on a row that is already
-                                // pairing does NOT cancel. That is the Cancel
-                                // chip's job, and calling pair() again on a
-                                // device mid-attempt is how you end up with two
-                                // outstanding requests to a device that could
-                                // not answer the first one.
-                                if (device.pairing)
-                                    return;
-
-                                // TRUSTED BEFORE PAIRING, for the reason
-                                // written out at the connect handler above:
-                                // BlueZ leaves an untrusted device's profiles
-                                // down, so a freshly paired headset connects
-                                // with no audio and a freshly paired
-                                // controller with no input. Pairing something
-                                // from this window is the statement that it is
-                                // trusted; asking again afterwards would be
-                                // asking the same question twice.
-                                device.trusted = true;
-                                device.pair();
-                            }
-                        }
+                        // Trusted before pairing, for the reason written at the
+                        // connect handler above: a freshly paired headset would
+                        // connect with no audio, and a controller with no input.
+                        device.trusted = true;
+                        device.pair();
                     }
                 }
             }

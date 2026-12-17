@@ -34,7 +34,7 @@
 # ones destroyed, and there is no config reload. It was measured once, by hand,
 # before any of the surfaces below existed. It is now the last phase here: the
 # shell starts on genesis, config.json is rewritten to the probe underneath it,
-# and the check waits for the seven marks and then asserts that
+# and the check waits for the marks and then asserts that
 # "Configuration Loaded" was printed exactly ONCE in the whole run. That second
 # half is the "no config reload" half, and there is no other way to see it from
 # outside the process.
@@ -442,6 +442,24 @@ start_shell() {
 }
 
 # --- every theme, one cold start each ---------------------------------------
+# EVERY PAGE OF THE SETTINGS, OPENED. The window is not built until it is, and a page
+# is drawn by whichever of the theme's files its rows ask for, so a log read before
+# this says nothing about any of them. An index past the last page is ignored by the
+# shell, so this can count further than there are pages.
+SETTINGS_PAGES=16
+
+walk_settings() {
+    local theme=$1 page
+    for (( page = 0; page < SETTINGS_PAGES; page++ )); do
+        if ! qs -p "$tree" ipc call settings page "$page" >/dev/null 2>&1; then
+            fail "[$theme] the settings window could not be opened at page $page"
+            return
+        fi
+        sleep 0.4
+    done
+    qs -p "$tree" ipc call settings close >/dev/null 2>&1 || true
+}
+
 probe_marks=0
 
 for theme in "${themes[@]}"; do
@@ -471,6 +489,7 @@ for theme in "${themes[@]}"; do
     # for most of this tree is a frame or two after that line. Scanning the log
     # at the instant it appears would read half of it.
     sleep "$SETTLE"
+    walk_settings "$theme"
     scan_log "$theme" "$log"
 
     # DID THE THEME THIS RUN IS ABOUT ACTUALLY DRAW? Two ways of asking, and
@@ -490,6 +509,8 @@ for theme in "${themes[@]}"; do
 
     if [[ $theme == "$PROBE_NAME" ]]; then
         probe_marks="$(marks "$log")"
+        grep -q 'theme-probe drew settings/Settings.qml' "$log" ||
+            fail "[$theme] the settings were asked for and never drew, so no page was looked at"
         if (( probe_marks == 0 )); then
             fail "[$theme] the shell came up and not one of the probe's surfaces drew --" \
                  "the configured theme is not the theme on screen"

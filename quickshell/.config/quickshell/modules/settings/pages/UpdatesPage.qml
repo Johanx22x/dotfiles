@@ -38,13 +38,14 @@
 // screen. The reasoning is worth keeping and the wall of text was not, so it
 // moved to where the person who needs it is already reading.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs
-import qs.components
 import qs.modules.installer
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     title: "Updates"
@@ -54,17 +55,11 @@ SettingsPage {
         "symlinks", "stow", "drift", "check", "behind", "out of date",
         "profile", "sudo", "terminal", "compositor", "hyprland", "niri"]
 
-    // WHERE THIS PAGE LANDED IN THE RAIL, told to the singleton so the bar
-    // widget can open it. The index is assigned by the window on the way past
-    // and cannot be known before that -- pages that do not apply to this
-    // machine are left out entirely, so the number moves with the compositor.
-    // Nothing writes it down; this reports it.
+    // WHERE THIS PAGE LANDED IN THE LIST, told to the singleton so the bar widget
+    // can open it. Pages that do not apply to this machine are left out, so the
+    // number moves with the compositor. Nothing writes it down; this reports it.
     onIndexChanged: InstallerState.registerPage(root.index)
 
-    // onScreen and not visible: `visible` stays true for the whole session
-    // once this page is the selected one, window shut or not. See the long
-    // note in SettingsPage.qml -- three pages recorded from the microphone for
-    // hours because of that distinction.
     onOnScreenChanged: {
         if (root.onScreen) {
             InstallerState.checkIfStale();
@@ -74,59 +69,70 @@ SettingsPage {
 
     // ---------------- Vocabulary ----------------
     //
-    // THE STATE WORD AND ITS COLOUR, both of which stayed on this page when the
-    // pill they are drawn in became components/Chip.qml. `ok`, `missing`,
-    // `drift` and `na` are the engine's own vocabulary -- they appear in the
-    // check table, in the README and in this repository's commit messages --
-    // and a chip that knew them would be a fourth frontend with an opinion
-    // about what the installer means. The chip takes a word and a colour, and
-    // the function below is where both are decided.
-    //
-    // It is the WORD and not an icon, which is the older half of the same
-    // argument: a page that renamed `missing` and `drift` into pictures would
-    // be a fourth vocabulary for the same four answers.
-
-    // ONE CALL AND NOT TWO, which is not brevity: the word and the colour are
-    // one fact about a state and a row that fetched them separately could show
-    // `drift` in the colour of `ok`. They are also read from inside a Repeater
-    // delegate, where the row can reach back out to this page exactly once
-    // without qmllint losing sight of it.
+    // `ok`, `missing`, `drift` and `na` are the engine's own vocabulary -- they
+    // appear in the check table, in the README and in this repository's commit
+    // messages -- so the WORD is shown and not an icon: a page that renamed them
+    // into pictures would be a fourth vocabulary for the same four answers.
     //
     // "n/a" and not "na": the CLI prints a column, this prints a word in a
-    // sentence, and the two letters of "na" read as an abbreviation nobody
-    // expands the first time.
-    //
-    // The colour is the CLI table's, which the verdict card below spends its one
-    // colour on as well, and the bar widget after that. Three frontends over one
-    // engine should not disagree about what a state looks like.
-    function stateChip(kind: string): var {
-        let tone;
-        switch (kind) {
-        case "ok":      tone = Theme.primary; break;
-        case "missing": tone = Theme.warning; break;
-        case "drift":   tone = Theme.critical; break;
-        default:        tone = Theme.textOnSurfaceVariant; break;
-        }
+    // sentence, and "na" reads as an abbreviation nobody expands the first time.
+    function stateWord(kind: string): string {
+        return kind === "na" ? "n/a" : kind;
+    }
 
-        return {
-            word: kind === "na" ? "n/a" : kind,
-            tone: tone
-        };
+    // The CLI table's colours, which the verdict below and the bar widget use as
+    // well. Three frontends over one engine should not disagree about what a state
+    // looks like.
+    function stateTone(kind: string): string {
+        switch (kind) {
+        case "ok":      return "good";
+        case "missing": return "warning";
+        case "drift":   return "critical";
+        default:        return "muted";
+        }
     }
 
     // ---------------- What the machine says ----------------
 
-    // THE ANSWER, AND THE ONE CONTROL THAT ASKS FOR IT AGAIN. Everything
-    // below this is detail: which units, which packs, what to press. This is
-    // the sentence somebody opened the page to read, so it is the largest
-    // thing on it.
-    //
-    // IT IS NOT A SettingsSection, on purpose. That component is a heading
-    // over a card of like things, and there is only one thing here -- filed
-    // inside it, the verdict became an InfoRow label, the same size as every
-    // reading in the window, under a heading ("This machine") that named the
-    // page a second time. A header stops being a header when it is shaped
-    // like the list underneath it.
+    // The word for the distance to origin, which is the SECOND of the two things
+    // people mean by "updates". "Up to date" in the title means this machine
+    // matches the checkout on disk. It says nothing about whether the checkout
+    // still matches origin, and that gap is a real one somebody walked into: merge
+    // two pull requests, press Check again, watch nothing happen -- correctly,
+    // because nothing on this machine had changed.
+    readonly property string originText: {
+        switch (InstallerState.originState) {
+        case "synced":
+            return "Up to date with origin";
+        case "behind":
+            return InstallerState.behindOrigin === 1
+                ? "1 commit behind origin"
+                : `${InstallerState.behindOrigin} commits behind origin`;
+        // Ahead is not a problem and is not offered a fix. It is
+        // this repository's ordinary state between opening a pull
+        // request and its merge, and a page that nagged about it
+        // would be nagging about work in progress.
+        case "ahead":
+            return InstallerState.aheadOfOrigin === 1
+                ? "1 commit ahead of origin — nothing to pull"
+                : `${InstallerState.aheadOfOrigin} commits ahead of origin — nothing to pull`;
+        case "diverged":
+            return `${InstallerState.behindOrigin} behind and `
+                + `${InstallerState.aheadOfOrigin} ahead — a pull will not `
+                + "fast-forward until that is sorted out";
+        case "detached":
+            return "Detached HEAD — no branch here to pull into";
+        case "no-upstream":
+            return "This branch tracks nothing, so there is no origin to compare with";
+        case "unreachable":
+            return "Could not reach origin, so the distance to it is unknown";
+        default:
+            return "";
+        }
+    }
+
+    // THE ANSWER, AND THE ONE CONTROL THAT ASKS FOR IT AGAIN. Everything below
+    // this is detail: which units, which packs, what to press.
     //
     // NOTHING RUNS THE CHECK ON A TIMER, which is why this button exists at
     // all rather than a timestamp. `./install.sh check` costs about three
@@ -134,333 +140,79 @@ SettingsPage {
     // behind a few times a week does not repay spending them on a poll. It
     // runs when this page comes on screen -- see onOnScreenChanged above --
     // and when somebody presses this.
-    Rectangle {
-        id: verdictCard
+    StatusCard {
+        glyph: Icons.update
+        busy: InstallerState.checking || InstallerState.measuring
 
-        // The colour rule is stateChip above, which is the CLI table's: `ok` is
-        // the accent, `missing` is yellow, `drift` is red, because something
-        // that is there and wrong outranks something not there yet. The bar
-        // widget spends its one colour the same way. Three frontends over one
-        // engine should not disagree about what a state looks like.
-        readonly property color tone: {
+        // `drift` outranks `missing`, because something that is there and wrong is
+        // worse news than something not there yet.
+        tone: {
             if (!InstallerState.repoKnown || InstallerState.checkError !== "")
-                return Theme.critical;
+                return "critical";
             if (!InstallerState.ready)
-                return Theme.textOnSurfaceVariant;
-            if (InstallerState.outstanding === 0)
-                return Theme.primary;
-
-            return InstallerState.worst === "drift" ? Theme.critical : Theme.warning;
+                return "muted";
+            return root.stateTone(InstallerState.outstanding === 0 ? "ok"
+                : InstallerState.worst === "drift" ? "drift" : "missing");
         }
 
-        // The second line is empty in every ordinary state -- up to date, n
-        // units outstanding, not checked yet -- and the card is the height of
-        // its one sentence. It fills only when something has gone wrong that
-        // the verdict cannot carry on its own, and losing the reason a check
-        // failed to a redesign would be trading an answer for a tidy box.
-        readonly property string detail: {
+        title: {
             if (!InstallerState.repoKnown)
-                return "This shell was started from a path with no install.sh "
-                    + "above it, so there is nothing here to drive. Everything "
-                    + "else in this window still works.";
+                return "No clone found";
+            if (InstallerState.checkError !== "")
+                return "The check did not finish";
+            if (!InstallerState.ready)
+                return "Not checked yet";
+            if (InstallerState.outstanding === 0)
+                return "Up to date";
 
-            return InstallerState.checkError;
+            return InstallerState.outstanding === 1
+                ? "1 unit needs attention"
+                : `${InstallerState.outstanding} units need attention`;
         }
 
-        width: parent.width
-        implicitHeight: Math.max(88, verdictColumn.implicitHeight + Theme.groupPadding * 2.5)
+        lines: {
+            const out = [];
 
-        radius: Theme.cardRadius
-        color: Theme.surfaceContainer
+            // A warning for the two states a person can do something about, the
+            // same as `missing`: being behind origin is the same kind of news as
+            // a unit not being installed yet.
+            if (root.originText !== "")
+                out.push({
+                    text: root.originText,
+                    tone: InstallerState.originState === "behind"
+                        || InstallerState.originState === "diverged" ? "warning" : "muted"
+                });
 
-        Behavior on color {
-            ColorAnimation { duration: Theme.recolorDuration }
+            // Only when something has gone wrong that the title cannot carry on
+            // its own.
+            if (!InstallerState.repoKnown)
+                out.push({
+                    text: "This shell was started from a path with no install.sh "
+                        + "above it, so there is nothing here to drive. Everything "
+                        + "else in this window still works.",
+                    tone: "muted"
+                });
+            else if (InstallerState.checkError !== "")
+                out.push({ text: InstallerState.checkError, tone: "muted" });
+
+            return out;
         }
 
-        // A bar of the verdict's own colour on the leading edge. It is the
-        // only thing on the page coloured at full strength, and it is what
-        // makes this read as a header at a glance rather than as one more
-        // card.
-        //
-        // INSET BY THE CARD'S RADIUS, TOP AND BOTTOM, and that is the whole
-        // trick. The first version ran the full height of the card and tried
-        // to round its own outer corners to match. It does not work and the
-        // pixels say why: the card's corner radius is 24, so at the very top
-        // the card's own background has not started yet at the x this bar
-        // occupies, and the bar stood outside the curve with a wedge of page
-        // background showing through beside it -- up to twenty pixels of
-        // notch at each end. Rounding the bar harder cannot fix that; a 4 px
-        // radius on an 88 px bar is invisible, and the notch is between the
-        // bar and the card, not on the bar itself.
-        //
-        // Ending it where the card's edge goes straight sidesteps the corner
-        // entirely, needs no clipping, and survives the card growing when a
-        // second line appears. Rounded at both ends because at 4 px wide it
-        // is read as a marker rather than as a rule.
-        Rectangle {
-            id: toneBand
+        // "Check again" is a lie the first time, and the first time is the whole
+        // of every session until this runs.
+        actionText: InstallerState.checking || InstallerState.measuring ? "Checking…"
+            : InstallerState.ready ? "Check again"
+            : "Check now"
+        actionGlyph: Icons.refresh
+        actionEnabled: InstallerState.repoKnown
+            && !InstallerState.checking && !InstallerState.measuring
 
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.topMargin: verdictCard.radius
-            anchors.bottomMargin: verdictCard.radius
-
-            width: 4
-            radius: width / 2
-            color: verdictCard.tone
-            opacity: InstallerState.checking ? 0.35 : 1
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            Behavior on opacity {
-                NumberAnimation { duration: Theme.animDuration }
-            }
-        }
-
-        Text {
-            id: verdictGlyph
-
-            anchors.left: toneBand.right
-            anchors.leftMargin: Theme.groupPadding * 1.5
-            anchors.verticalCenter: parent.verticalCenter
-
-            text: Icons.update
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize * 1.9
-            color: verdictCard.tone
-
-            // Dimmed while the check is running, which is this shell's way of
-            // saying "busy". There is no spinner anywhere in it, and adding
-            // one for a three-second command would be a component nothing
-            // else uses -- the bar widget dims the same glyph for the same
-            // three seconds.
-            opacity: InstallerState.checking ? 0.45 : 1
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            Behavior on opacity {
-                NumberAnimation { duration: Theme.animDuration }
-            }
-        }
-
-        Column {
-            id: verdictColumn
-
-            anchors.left: verdictGlyph.right
-            anchors.leftMargin: Theme.groupPadding
-            anchors.right: checkButton.left
-            anchors.rightMargin: Theme.itemSpacing
-            anchors.verticalCenter: parent.verticalCenter
-
-            spacing: 4
-
-            Text {
-                width: parent.width
-
-                text: {
-                    if (!InstallerState.repoKnown)
-                        return "No clone found";
-                    if (InstallerState.checkError !== "")
-                        return "The check did not finish";
-                    if (!InstallerState.ready)
-                        return "Not checked yet";
-
-                    // "Up to date" and not "everything applicable is in
-                    // place", which is what this line used to say. The
-                    // qualifier was earning its keep against the `na` rows --
-                    // a desktop is not broken for not being a laptop -- but
-                    // those rows are three centimetres below this sentence
-                    // with their own word on them, and a headline is not the
-                    // place to litigate its own footnotes.
-                    if (InstallerState.outstanding === 0)
-                        return "Up to date";
-
-                    return InstallerState.outstanding === 1
-                        ? "1 unit needs attention"
-                        : `${InstallerState.outstanding} units need attention`;
-                }
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize + 3
-                font.weight: Font.Bold
-                color: verdictCard.tone
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
-            }
-
-            // THE SECOND DISTANCE, AND THE REASON THIS HEADER HAS A THIRD
-            // LINE AFTER ALL. "Up to date" above means this machine matches
-            // the checkout on disk. It says nothing about whether the checkout
-            // still matches origin, and that gap is a real one somebody walked
-            // into: merge two pull requests, press Check again, watch nothing
-            // happen -- correctly, because nothing on this machine had
-            // changed. A page called Updates that can only answer one of the
-            // two questions people mean by the word has to say which one.
-            Text {
-                width: parent.width
-
-                visible: text !== ""
-                text: {
-                    switch (InstallerState.originState) {
-                    case "synced":
-                        return "Up to date with origin";
-                    case "behind":
-                        return InstallerState.behindOrigin === 1
-                            ? "1 commit behind origin"
-                            : `${InstallerState.behindOrigin} commits behind origin`;
-                    // Ahead is not a problem and is not offered a fix. It is
-                    // this repository's ordinary state between opening a pull
-                    // request and its merge, and a page that nagged about it
-                    // would be nagging about work in progress.
-                    case "ahead":
-                        return InstallerState.aheadOfOrigin === 1
-                            ? "1 commit ahead of origin — nothing to pull"
-                            : `${InstallerState.aheadOfOrigin} commits ahead of origin — nothing to pull`;
-                    case "diverged":
-                        return `${InstallerState.behindOrigin} behind and `
-                            + `${InstallerState.aheadOfOrigin} ahead — a pull will not `
-                            + "fast-forward until that is sorted out";
-                    case "detached":
-                        return "Detached HEAD — no branch here to pull into";
-                    case "no-upstream":
-                        return "This branch tracks nothing, so there is no origin to compare with";
-                    case "unreachable":
-                        return "Could not reach origin, so the distance to it is unknown";
-                    default:
-                        return "";
-                    }
-                }
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 2
-                // Yellow for the two states a person can do something about,
-                // and `missing`'s yellow rather than a colour of its own:
-                // being behind origin is the same kind of news as a unit not
-                // being installed yet.
-                color: InstallerState.originState === "behind"
-                    || InstallerState.originState === "diverged"
-                    ? Theme.warning : Theme.textOnSurfaceVariant
-                opacity: InstallerState.measuring ? 0.45 : 1
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation { duration: Theme.animDuration }
-                }
-            }
-
-            Text {
-                width: parent.width
-
-                visible: text !== ""
-                text: verdictCard.detail
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 2
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
-        }
-
-        // The pill SettingsSection puts on a heading, borrowed rather than
-        // inherited: this card has no heading to hang one on, and a check
-        // button that did not look like every other section action in the
-        // window would be a new kind of control for an old kind of job.
-        Rectangle {
-            id: checkButton
-
-            readonly property bool armed: InstallerState.repoKnown
-                && !InstallerState.checking && !InstallerState.measuring
-
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding * 1.5
-            anchors.verticalCenter: parent.verticalCenter
-
-            implicitWidth: checkRow.implicitWidth + Theme.groupPadding * 1.6
-            implicitHeight: Theme.groupHeight - 8
-            radius: height / 2
-
-            opacity: checkButton.armed ? 1 : 0.5
-            color: checkMouse.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-            border.width: 1
-            border.color: Theme.outlineVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.animDuration }
-            }
-
-            Behavior on opacity {
-                NumberAnimation { duration: Theme.animDuration }
-            }
-
-            Row {
-                id: checkRow
-
-                anchors.centerIn: parent
-                spacing: 6
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    text: Icons.refresh
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.iconSize - 2
-                    color: checkMouse.containsMouse ? Theme.primary : Theme.textOnSurfaceVariant
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.animDuration }
-                    }
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    // "Check again" is a lie the first time, and the first
-                    // time is the whole of every session until this runs.
-                    text: InstallerState.checking || InstallerState.measuring ? "Checking…"
-                        : InstallerState.ready ? "Check again"
-                        : "Check now"
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize - 2
-                    font.weight: Theme.fontWeight
-                    color: checkMouse.containsMouse ? Theme.primary : Theme.textOnSurfaceVariant
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.animDuration }
-                    }
-                }
-            }
-
-            MouseArea {
-                id: checkMouse
-
-                anchors.fill: parent
-                enabled: checkButton.armed
-                hoverEnabled: checkButton.armed
-                cursorShape: Qt.PointingHandCursor
-
-                // ONE PRESS ANSWERS BOTH QUESTIONS. Somebody who merges
-                // something and comes here to press this means "is there
-                // anything new", not "re-run one of the two commands that
-                // could tell me". Leaving the fetch on a button of its own
-                // would be handing them the distinction as homework.
-                onClicked: {
-                    InstallerState.check();
-                    InstallerState.measureOrigin();
-                }
-            }
+        // ONE PRESS ANSWERS BOTH QUESTIONS. Somebody who merges something and
+        // comes here to press this means "is there anything new", not "re-run one
+        // of the two commands that could tell me".
+        onTriggered: {
+            InstallerState.check();
+            InstallerState.measureOrigin();
         }
     }
 
@@ -478,96 +230,54 @@ SettingsPage {
     // here only because "why is there a row nothing offers to fix" is a
     // reasonable question to have about this table, and the answer today is
     // that there is no such row.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.packages
         title: "What the check found"
 
-        Repeater {
+        Repeat {
             model: InstallerState.units
+            key: "id"
 
-            // One row of the check table: the state, the unit's own title, and
-            // the note the unit wrote about itself. Shaped like an InfoRow
-            // because it is one -- `interactive: false` is what says so, and
-            // components/ListRow.qml carries what that promises -- with the
-            // chip taking the place the glyph would have had.
             ListRow {
                 id: unitRow
 
                 required property var modelData
 
-                readonly property var unitState: root.stateChip(unitRow.modelData.kind ?? "")
-
-                width: parent.width
+                // A reading of the machine, and nothing to click.
                 interactive: false
 
-                badge: unitRow.unitState.word
-                badgeTone: unitRow.unitState.tone
+                badge: root.stateWord(unitRow.modelData.kind ?? "")
+                badgeTone: root.stateTone(unitRow.modelData.kind ?? "")
 
-                // THE TITLE ALONE. The row used to carry the unit's id after
-                // it -- `GPU driver · gpu`, `User services · services-user` --
-                // on the argument that the id is what you type after
-                // `./install.sh apply`, so it had to be somewhere.
-                //
-                // It did not have to be here. Printing it on every row made a
-                // reading table carry a second column of command arguments for
-                // a reader who, by definition, has already left this page for a
-                // terminal; the dot and the word after it were on fifteen rows
-                // to serve the one visit in twenty where somebody wanted them.
-                // A first pass suppressed only the ids that repeated their own
-                // title, which fixed `Seeds · seeds` and left every other row
-                // still trailing a word that the title had already said in
-                // full.
-                //
-                // WHERE THE ID STILL SURFACES, and it is not a quieter copy of
-                // this: the two hand-off rows below print the exact command
-                // they are about to run, ids and all, and that is the moment
-                // somebody actually needs to read one. The id belongs next to
+                // THE TITLE ALONE, without the unit's id. The id is what you type
+                // after `./install.sh apply`, and the two hand-off rows below
+                // print that exact command, ids and all: the id belongs next to
                 // the command, not next to the state.
-                //
-                // `name` AND NOT `label`, which is what keeps fifteen state
-                // readings out of the settings search. See
-                // components/ListRow.qml.
-                name: unitRow.modelData.title ?? ""
+                label: unitRow.modelData.title ?? ""
 
-                // The unit's own sentence, unedited. Nothing on this page
-                // rewrites it: it was written by the code that found the
-                // problem, which is the only thing that knows what it is.
+                // The unit's own sentence, unedited: it was written by the code
+                // that found the problem.
                 detail: unitRow.modelData.note ?? ""
             }
         }
 
         // The empty state, which is also the first fifteen seconds of every
-        // session: the check has not run yet and there is nothing to draw.
-        Text {
+        // session: the check has not run yet.
+        Note {
             visible: !InstallerState.ready
-
-            x: Theme.groupPadding
-            width: parent.width - Theme.groupPadding * 2
-            topPadding: 6
-            bottomPadding: 6
-
+            tone: "muted"
             text: InstallerState.repoKnown
                 ? "Nothing read yet. The first check of a session runs a "
                   + "quarter of a minute in, so that it is not competing with "
                   + "the desktop coming up."
                 : "There is nothing to read: no clone was found above this "
                   + "shell's own files."
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize - 2
-            color: Theme.textOnSurfaceVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
         }
     }
 
     // ---------------- Doing something about it ----------------
 
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.terminal
         title: "Bringing it up to date"
 
@@ -681,37 +391,10 @@ SettingsPage {
         // often the whole answer: which package would not build, which file
         // was in the way.
         //
-        // Capped and scrollable rather than allowed to push the rest of the
-        // page off the bottom. A stow run over fifteen packages prints more
-        // lines than this window is tall.
-        ScrollList {
-            x: Theme.groupPadding
-            width: parent.width - Theme.groupPadding * 2
-
-            // Height and not `visible`, though not for the reason first
-            // written here: this list is sized by the Text inside it, which is
-            // the shape `visible: height > 0` is safe on -- see the header of
-            // components/ScrollList.qml. It stays a height because a height is
-            // all that is needed. An empty Flickable is zero pixels tall
-            // already, so the extra binding would buy nothing.
-            height: InstallerState.log === "" ? 0 : Math.min(logText.implicitHeight + 12, 220)
-            contentHeight: logText.implicitHeight + 12
-
-            Text {
-                id: logText
-
-                width: parent.width
-
-                text: InstallerState.log
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontFamily
-                font.pointSize: Theme.fontSize - 3
-                color: Theme.textOnSurfaceVariant
-
-                Behavior on color {
-                    ColorAnimation { duration: Theme.recolorDuration }
-                }
-            }
+        // Long: a stow run over fifteen packages prints a lot of lines.
+        LogView {
+            visible: InstallerState.log !== ""
+            text: InstallerState.log
         }
     }
 
@@ -738,8 +421,7 @@ SettingsPage {
     // the stow package in this window. Nothing on this row installs anything;
     // it changes what the machine wants, and the rows that act on wants are
     // the ones that already exist.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.display
         title: "Compositor"
 
@@ -763,8 +445,7 @@ SettingsPage {
         // has left the repository. A person choosing "hyprland" on a "both"
         // machine and expecting niri to go should hear that from the page,
         // not work it out from the check table staying quiet.
-        SectionNote {
-            topPadding: 4
+        Note {
             text: "Adding a compositor puts its packages and configuration "
                 + "in the table above, ready to apply. Taking one away "
                 + "removes nothing: the packages stay installed and the "
@@ -781,8 +462,7 @@ SettingsPage {
     // to say it -- which is the reason nothing on this page keeps a
     // preference of its own, and the reason a pack ticked here is still
     // ticked at a terminal tomorrow.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.packages
         title: "Optional packs"
 
@@ -797,206 +477,71 @@ SettingsPage {
         // somebody else drew can cover -- "gaming, but not Steam" -- and it
         // is a second control precisely so that looking inside a pack is not
         // the same act as turning it on.
-        //
-        // Neither of those needed saying on screen. The section is titled
-        // "Optional packs", every pack carries its own summary from its own
-        // list file, and the drill-down line says what it does in the words
-        // "pick them one at a time".
-        Repeater {
+        Repeat {
             model: InstallerState.groups
+            key: "name"
 
-            // A pack, its switch, and the drill-down under it. The two
-            // controls are deliberately separate targets: the row turns the
-            // pack on, the line under it opens the list. One control doing
-            // both would mean every glance inside a pack changed what this
-            // machine wants.
-            Column {
+            Group {
                 id: pack
 
                 required property var modelData
 
                 property bool open: false
 
-                width: parent.width
-                spacing: 0
-
-                // A gap under each pack, so that a closed one is a block and
-                // not a run of three lines butting into the next pack's
-                // switch. Padding on the Column rather than spacing between
-                // its children: the summary and the drill-down line belong
-                // tight against the switch they are about.
-                bottomPadding: 8
-
                 ToggleRow {
-                    width: parent.width
-
                     glyph: Icons.packages
                     // "1 packages" is the kind of thing that makes a window
                     // look generated. `laptop` holds exactly one.
                     label: pack.modelData.packages.length === 1
                         ? `${pack.modelData.name} — 1 package`
                         : `${pack.modelData.name} — ${pack.modelData.packages.length} packages`
+
+                    // The first line of the pack's own list file. See
+                    // pkg_list_summary.
+                    description: pack.modelData.summary ?? ""
+
                     checked: InstallerState.groupWanted(pack.modelData.name)
                     onToggled: value => InstallerState.setGroupWanted(pack.modelData.name, value)
                 }
 
-                // The pack's own first line of its own file, which is where
-                // its description belongs: one copy of that sentence, living
-                // in the list it describes. See pkg_list_summary.
-                Text {
-                    x: Theme.groupPadding
-                    width: parent.width - Theme.groupPadding * 2
+                Group {
+                    // The count is the reason to open it: a pack whose packages
+                    // all agree with it needs no visit, and a pack that disagrees
+                    // is exactly the one somebody wants to look at.
+                    label: {
+                        const chosen = InstallerState.pkgWantedCount(pack.modelData);
+                        const total = pack.modelData.packages.length;
 
-                    visible: text !== ""
-                    text: pack.modelData.summary ?? ""
-                    wrapMode: Text.WordWrap
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize - 2
-                    color: Theme.textOnSurfaceVariant
+                        if (pack.open)
+                            return "Close";
 
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.recolorDuration }
-                    }
-                }
-
-                Item {
-                    width: parent.width
-                    implicitHeight: 28
-
-                    Row {
-                        anchors.left: parent.left
-                        anchors.leftMargin: Theme.groupPadding
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: pack.open ? Icons.chevronDown : Icons.chevronRight
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize - 1
-                            color: drillMouse.containsMouse ? Theme.primary : Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            // The count is the reason to open it: a pack whose
-                            // packages all agree with it needs no visit, and a
-                            // pack that disagrees is exactly the one somebody
-                            // wants to look at.
-                            text: {
-                                const chosen = InstallerState.pkgWantedCount(pack.modelData);
-                                const total = pack.modelData.packages.length;
-
-                                if (pack.open)
-                                    return "Close";
-
-                                return chosen === total ? "All of them — pick them one at a time"
-                                    : chosen === 0 ? "None of them — pick them one at a time"
-                                    : `${chosen} of ${total} — pick them one at a time`;
-                            }
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize - 2
-                            color: drillMouse.containsMouse ? Theme.primary : Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
+                        return chosen === total ? "All of them — pick them one at a time"
+                            : chosen === 0 ? "None of them — pick them one at a time"
+                            : `${chosen} of ${total} — pick them one at a time`;
                     }
 
-                    MouseArea {
-                        id: drillMouse
+                    long: true
+                    collapsible: true
+                    expanded: pack.open
+                    onToggled: pack.open = !pack.open
 
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: pack.open = !pack.open
-                    }
-                }
+                    Repeat {
+                        // Empty while it is closed: a pack can hold ninety.
+                        model: pack.open ? pack.modelData.packages : []
 
-                // Capped, because `apps` and `gaming` are longer than this
-                // window is tall. ScrollList swallows the wheel while it can
-                // still move, so scrolling a pack does not drag the page out
-                // from under it.
-                ScrollList {
-                    x: Theme.groupPadding
-                    width: parent.width - Theme.groupPadding * 2
+                        ListRow {
+                            id: pkgRow
 
-                    height: pack.open ? Math.min(pkgColumn.implicitHeight, 210) : 0
-                    contentHeight: pkgColumn.implicitHeight
+                            required property string modelData
 
-                    Column {
-                        id: pkgColumn
+                            readonly property bool wanted: InstallerState.pkgWanted(pack.modelData.name, pkgRow.modelData)
 
-                        width: parent.width
-                        spacing: 1
+                            compact: true
+                            glyph: pkgRow.wanted ? Icons.checkboxOn : Icons.checkboxOff
+                            label: pkgRow.modelData
+                            selected: pkgRow.wanted
 
-                        Repeater {
-                            // EACH ROW CARRIES ITS OWN PACK NAME rather than
-                            // reaching back out for it. `pkgWanted` and
-                            // `setPkgWanted` both take the pack and the
-                            // package, and a delegate that read `pack` for the
-                            // first half would be reading an id from the
-                            // component outside it -- which resolves, and which
-                            // the linter cannot follow, so the two reads would
-                            // be unchecked for ever. The mapping happens at
-                            // this level, where `pack` is this delegate's own
-                            // root and the read IS checked.
-                            model: pack.open
-                                ? pack.modelData.packages.map(name => ({
-                                    group: pack.modelData.name,
-                                    name: name
-                                }))
-                                : []
-
-                            // One package inside an opened pack. Deliberately
-                            // small -- `compact`, half the height of a
-                            // ToggleRow -- because a pack can hold ninety of
-                            // these and a list of ninety full rows is a page
-                            // nobody scrolls to the end of.
-                            //
-                            // THE READ AND THE WRITE ARE BOTH HERE NOW, and
-                            // that is a change in behaviour rather than a move.
-                            // Before the merge this row reached into
-                            // InstallerState from inside itself -- reading
-                            // pkgWanted for its own tick and calling
-                            // setPkgWanted from its own MouseArea -- which made
-                            // it the one row in the window that was a second
-                            // writer to a value it also displayed. Every other
-                            // row in this shell has followed the opposite rule
-                            // since before there were themes, and
-                            // components/ToggleRow.qml states it: a row takes a
-                            // value and emits a request to change it. So the
-                            // state is read at the call site and written at the
-                            // call site, and the row in between knows nothing
-                            // about packs.
-                            ListRow {
-                                id: pkgRow
-
-                                required property var modelData
-
-                                readonly property bool wanted: InstallerState.pkgWanted(pkgRow.modelData.group, pkgRow.modelData.name)
-
-                                width: parent.width
-                                compact: true
-
-                                glyph: pkgRow.wanted ? Icons.checkboxOn : Icons.checkboxOff
-
-                                // `name` and not `label`: a package name is not
-                                // a setting, and a pack of ninety would be
-                                // ninety entries in the settings search. See
-                                // components/ListRow.qml.
-                                name: pkgRow.modelData.name
-                                selected: pkgRow.wanted
-
-                                onChosen: InstallerState.setPkgWanted(pkgRow.modelData.group, pkgRow.modelData.name, !pkgRow.wanted)
-                            }
+                            onChosen: InstallerState.setPkgWanted(pack.modelData.name, pkgRow.modelData, !pkgRow.wanted)
                         }
                     }
                 }
@@ -1008,26 +553,12 @@ SettingsPage {
         // the terminal menu -- at which point ticking a pack here writes a
         // preference that `update` will read and then skip. Nothing else on
         // this page would say so.
-        Text {
+        Note {
             visible: !InstallerState.unitWanted("optional")
-
-            x: Theme.groupPadding
-            width: parent.width - Theme.groupPadding * 2
-            topPadding: 6
-            bottomPadding: 6
-
+            tone: "warning"
             text: "The `optional` unit is switched off in the profile, so "
                 + "nothing here will be installed until it is switched back "
                 + "on — run ./install.sh and tick it."
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize - 2
-            color: Theme.warning
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
         }
     }
-
 }

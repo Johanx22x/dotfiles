@@ -56,12 +56,15 @@
 //   - Anything touchpad. There is no touchpad on this machine, and a section
 //     that is always empty teaches the eye to skip the page.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs
+import qs as Shell
 import qs.components
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsPage {
+Page {
     id: root
 
     // Pointer speed, keyboard repeat and the layout cycle are all pushed into
@@ -94,8 +97,8 @@ SettingsPage {
     // The code-to-name table, asked for the first time this page is looked at.
     // See Config.ensureLayoutNames: nothing at startup needs ninety-nine
     // layout names, and the bar's pill shows the code.
-    onVisibleChanged: {
-        if (!visible)
+    onOnScreenChanged: {
+        if (!root.onScreen)
             return;
 
         Config.ensureLayoutNames();
@@ -103,14 +106,12 @@ SettingsPage {
         // Whether there is an input method engine installed at all. Asked here
         // rather than polled: the answer changes only when a package is
         // installed or removed, and both end with a trip back to this page.
-        // The singleton owns the probe and has no `visible` of its own worth
-        // gating on -- QML allows one onVisibleChanged handler per object and
-        // this page's is here.
-        InputMethod.probe();
+        // Through `Shell` because QtQuick has an InputMethod of its own, and the
+        // bare name is that one.
+        Shell.InputMethod.probe();
     }
 
-    // What the search field is holding. On the page and not in the section so
-    // that it survives the section being rebuilt.
+    // What the layout filter is holding.
     property string layoutQuery: ""
 
     // THE CYCLE IN THE ORDER SUPER + K WALKS IT, starting at the layout in
@@ -242,8 +243,7 @@ SettingsPage {
         Config.setKeyboardLayouts(Config.keyboardLayouts.filter(other => other !== code));
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.mouse
         title: "Mouse"
 
@@ -294,8 +294,7 @@ SettingsPage {
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.keyboard
         title: "Keyboard"
 
@@ -338,323 +337,54 @@ SettingsPage {
     // One layout at a time would mean coming to this window twice a paragraph.
     // SUPER + K and the pill on the bar both step it.
     //
-    // TWO SECTIONS, AND THAT IS THE WHOLE REDESIGN. This was one list doing
-    // two jobs: every layout xkb ships, with the handful actually configured
-    // hoisted to the top wearing an "Active" badge and an x, plus a ChoiceRow
-    // above it showing the same handful a third time, plus a line of prose
-    // explaining that a click means "add" down here and something else up
-    // there. Three drawings of one set, one click with two meanings, and a
-    // sentence apologising for both.
-    //
-    // So: "Layout cycle" is what you have and what it does, and "Add a
-    // layout" is the several hundred you could have. Each list has one verb.
-    // Which layouts are in the cycle is the first card; the order is the
-    // order they are drawn in; which one is active is the top row and the
-    // filled pill; removing is the x, which is only in the first card; adding
-    // is a click in the second, which does nothing else. None of that needs a
-    // sentence under it, which is why there is no longer one.
-    SettingsSection {
-        width: parent.width
+    // TWO SECTIONS, EACH WITH ONE VERB. "Layout cycle" is what you have: the
+    // order is the order SUPER + K walks, the first is the one in use, a click
+    // switches to it and the x takes it out. "Add a layout" is the hundred or so
+    // you could have, and a click there adds one and never does anything else.
+    Section {
         glyph: Icons.keyboard
         title: "Layout cycle"
 
-        Repeater {
+        Repeat {
             model: root.layoutCycle
 
-            delegate: Rectangle {
-                id: cycleEntry
+            ListRow {
+                id: cycled
 
-                required property var modelData
-                required property int index
+                required property string modelData
 
-                readonly property string code: cycleEntry.modelData
-                readonly property string name: Config.layoutName(cycleEntry.code)
-                // The list starts at the layout in use -- see layoutCycle --
-                // so being first IS being active, and the row after it is
-                // where SUPER + K goes.
-                readonly property bool active: cycleEntry.index === 0
-                readonly property bool isNext: cycleEntry.index === 1
+                // The list starts at the layout in use -- see layoutCycle -- and
+                // the one after it is where SUPER + K goes.
+                readonly property bool active: cycled.modelData === root.layoutCycle[0]
+                readonly property bool next: cycled.modelData === root.layoutCycle[1]
 
-                // WHAT SettingsSearch MATCHES ON. The walk duck-types a row
-                // as anything carrying a non-empty `label`, and these are
-                // rows: "spanish" should find the layout you are using. There
-                // are at most four of them, which is why the browse list
-                // below deliberately has no label on its delegate -- ninety-
-                // nine layouts in the index would drown every other answer.
-                readonly property string label: cycleEntry.name
-                readonly property string glyph: Icons.keyboard
+                label: Config.layoutName(cycled.modelData)
 
-                width: parent ? parent.width : 320
-                implicitHeight: Theme.groupHeight
+                // In capitals because that is what the bar shows.
+                badge: cycled.modelData.toUpperCase()
+                badgeTone: cycled.active ? "good" : "muted"
+                selected: cycled.active
 
-                radius: Theme.groupRadius
-                // The active row takes no hover tint: it is the one row here
-                // with nothing to do when clicked.
-                color: cycleMouse.containsMouse && !cycleEntry.active
-                    ? Theme.surfaceContainerHigh : "transparent"
+                // The one that SUPER + K takes you to, wearing the key that takes
+                // you there. It is what makes the order legible without a caption.
+                keys: cycled.next ? ["SUPER", "K"] : []
 
-                Behavior on color {
-                    ColorAnimation { duration: Theme.animDuration }
-                }
+                // The last remaining layout cannot go: a keyboard has to be
+                // something.
+                buttons: Config.keyboardLayouts.length > 1
+                    ? [{ id: "remove", glyph: Icons.close, danger: true }] : []
 
-                // THE CODE IN CAPS AND FILLED WHEN ACTIVE. Two things at
-                // once, and both of them are why it is a pill rather than a
-                // word: it is what the bar shows, so this row and that pill
-                // say the same thing in the same shape; and filled-versus-
-                // outlined is a state you can read at a glance from across
-                // the card, which "Active" written in small letters at the
-                // other end of the row was not.
-                Rectangle {
-                    id: cycleCode
+                // The row that already says yes is not a target.
+                interactive: !cycled.active
 
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.groupPadding
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    implicitWidth: Math.max(56, cycleCodeLabel.implicitWidth + 18)
-                    implicitHeight: 24
-                    radius: height / 2
-
-                    color: cycleEntry.active ? Theme.primary : "transparent"
-                    border.width: cycleEntry.active ? 0 : 1
-                    border.color: Theme.outlineVariant
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.animDuration }
-                    }
-
-                    Text {
-                        id: cycleCodeLabel
-
-                        anchors.centerIn: parent
-                        text: cycleEntry.code.toUpperCase()
-                        font.family: Theme.fontFamily
-                        font.pointSize: Theme.fontSize - 1.5
-                        font.weight: cycleEntry.active ? Font.Bold : Theme.fontWeight
-                        color: cycleEntry.active ? Theme.textOnPrimary : Theme.textOnSurfaceVariant
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.recolorDuration }
-                        }
-                    }
-                }
-
-                Text {
-                    id: cycleName
-
-                    anchors.left: cycleCode.right
-                    anchors.leftMargin: Theme.itemSpacing
-                    anchors.right: cycleTrailing.left
-                    anchors.rightMargin: Theme.itemSpacing
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    text: cycleEntry.name
-                    elide: Text.ElideRight
-                    font.family: Theme.fontFamily
-                    font.pointSize: Theme.fontSize
-                    font.weight: cycleEntry.active ? Font.Bold : Theme.fontWeight
-                    color: cycleEntry.active ? Theme.textOnSurface : Theme.textOnSurfaceVariant
-
-                    Behavior on color {
-                        ColorAnimation { duration: Theme.recolorDuration }
-                    }
-                }
-
-                // A Row rather than two anchored items, because both of these
-                // come and go: a Row drops an invisible child and closes the
-                // gap, where an item anchored to an invisible neighbour keeps
-                // the hole where it used to be.
-                Row {
-                    id: cycleTrailing
-
-                    anchors.right: parent.right
-                    anchors.rightMargin: Theme.groupPadding - 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.itemSpacing
-
-                    // THE ROW SUPER + K TAKES YOU TO, WEARING THE KEY THAT
-                    // TAKES YOU THERE. This is what makes the order legible
-                    // without a caption claiming the rows are in cycle order:
-                    // the second row is labelled with the thing that reaches
-                    // it, and the rest follow from there.
-                    //
-                    // The chips are the keybinds page's, down to the sizes:
-                    // the key takes the accent and the modifier stays muted,
-                    // because the modifier is the part you already know. They
-                    // ARE that page's chip now rather than a Rectangle drawn to
-                    // look like it -- components/Chip.qml, role "key", the same
-                    // pill the keybinds page and the cheatsheet put a chord in.
-                    //
-                    // THE TWO NUMBERS BELOW LOOK LIKE DECORATION AND ARE NOT,
-                    // and the reason is not the one the other two call sites
-                    // give. Those size a chord GUTTER by adding chips up --
-                    // `spacing * (n - 1)` plus, per key,
-                    // `advanceWidth(key) + padding` -- so a chip drawn with any
-                    // other padding or face drifts away from the model
-                    // silently. Nothing here measures anything: this chord sits
-                    // in a Row as wide as its own content, with the layout name
-                    // beside it eliding. That drift cannot happen on this page.
-                    //
-                    // WHAT CAN is that the theme's own key is not this cap.
-                    // Left unset, themes/genesis draws one with the BUTTON's
-                    // padding: `Math.round(groupPadding * 2)`, 24 against 14.
-                    //
-                    // IT USED TO GET THE FACE WRONG AS WELL, out of a
-                    // `Qt.font({pointSize: Theme.fontSize - 1.5})` that came
-                    // back 9 and not 9.5 because Qt.font() takes an int point
-                    // size. That is gone: components/Chip.qml in that theme
-                    // writes the same size through the font group properties
-                    // now, and they keep the half point.
-                    //
-                    // SO THE REMAINING GAP IS PADDING ALONE, AND IT IS WIDER
-                    // THAN THE ONE THIS COMMENT USED TO DESCRIBE. Measured
-                    // offscreen against the Rectangle that used to be here:
-                    // handed over, this chord is 83.30 px wide and every cap
-                    // matches the old one to the pixel; left at the theme's
-                    // defaults it is 103.29. The caps are drawn in an
-                    // IDENTICAL face on both sides -- measured, same family,
-                    // same point size, same weight, each label the same width
-                    // to four decimals -- so every one of those twenty pixels
-                    // is the ten per chip that the padding adds, and none of
-                    // it is a face that came back short. Twenty pixels is a
-                    // row whose layout name elides sooner, in a picker where
-                    // nothing else changed.
-                    Row {
-                        visible: cycleEntry.isNext
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 5
-
-                        Repeater {
-                            model: ["SUPER", "K"]
-
-                            Chip {
-                                id: keyChip
-
-                                required property int index
-                                required property string modelData
-
-                                role: "key"
-
-                                // `name` and not `label`, for the reason
-                                // components/Chip.qml gives: a key cap is not
-                                // a setting and has no business in the
-                                // settings search index.
-                                name: keyChip.modelData
-
-                                // The key is the LAST chip and the modifiers
-                                // everything before it, which is the order
-                                // every other chord in this shell is built in.
-                                filled: keyChip.index === 1
-
-                                // The TOTAL added to the label, not a margin
-                                // per side. See the header of Chip.qml.
-                                padding: 14
-
-                                labelFont: capFace.font
-
-                                // A FontMetrics PER CAP, INSIDE THE DELEGATE,
-                                // and both halves of that are deliberate.
-                                //
-                                // A FontMetrics even though nothing here
-                                // measures anything with it, which is what
-                                // makes it look like the wrong tool. It is the
-                                // spelling that KEEPS THE HALF POINT: font
-                                // group properties carry 9.5, where Qt.font()
-                                // takes an int point size and would hand back
-                                // 9. The theme's own default is that same 9.5
-                                // now, so this is no longer standing in for a
-                                // face that came back short -- it is what
-                                // makes the face drawn here provably the face
-                                // this page chose, rather than two files that
-                                // spell Theme.fontSize - 1.5 the same way
-                                // today.
-                                //
-                                // Inside the delegate because a Repeater
-                                // delegate is its own component, and an id
-                                // reached from the document around it is an
-                                // [unqualified] read that tests/qml-lint.sh
-                                // budgets and does not let grow. Two QtObjects
-                                // for two caps is what that costs here; a
-                                // KeybindsPage-shaped answer -- one metrics
-                                // object, handed down as a required property --
-                                // needs an inline component, and this chord is
-                                // two chips in a Row.
-                                FontMetrics {
-                                    id: capFace
-
-                                    font.family: Theme.fontFamily
-                                    font.pointSize: Theme.fontSize - 1.5
-                                    font.weight: Theme.fontWeight
-                                }
-                            }
-                        }
-                    }
-
-                    // Its own target over the row's own click, so the two
-                    // meanings never share a hit area: the row means "type in
-                    // this", the x means "stop offering it". The last
-                    // remaining layout has no x -- a keyboard has to be
-                    // something.
-                    Item {
-                        id: cycleRemove
-
-                        anchors.verticalCenter: parent.verticalCenter
-
-                        visible: Config.keyboardLayouts.length > 1
-                        implicitWidth: 24
-                        implicitHeight: 24
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: Icons.close
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.iconSize
-                            color: removeMouse.containsMouse ? Theme.critical : Theme.outline
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        MouseArea {
-                            id: removeMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.removeLayout(cycleEntry.code)
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: cycleMouse
-
-                    anchors.fill: parent
-                    // UNDER EVERY SIBLING, which is what leaves the x
-                    // clickable. Among items with the same z the one declared
-                    // LAST wins the pointer, and this one is last because it
-                    // has to cover the whole row -- so it takes a negative z
-                    // and the remove target keeps its own hit area inside it.
-                    z: -1
-                    hoverEnabled: true
-                    // ONE VERB IN THIS CARD: make this the layout I am typing
-                    // in. The row that already says yes is not a target.
-                    enabled: !cycleEntry.active
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Config.useKeyboardLayout(cycleEntry.code)
-                }
+                onChosen: Config.useKeyboardLayout(cycled.modelData)
+                onPressed: root.removeLayout(cycled.modelData)
             }
         }
 
-        // WHAT THE LIST CANNOT DRAW: that the sequence wraps, and that the
-        // same thing is a click away on the bar. Not an explanation of the
-        // control above it -- that one explains itself now -- which is why it
-        // is two short lines instead of the paragraph that used to be here.
-        SectionNote {
-            topPadding: 4
-            bottomPadding: 4
-
+        // What the list cannot say: that the sequence wraps, and that the same
+        // thing is a click away on the bar.
+        Note {
             text: Config.keyboardLayouts.length > 1
                 ? "SUPER + K steps to the next one and wraps at the end. So "
                   + "does clicking the layout on the bar."
@@ -663,8 +393,7 @@ SettingsPage {
         }
     }
 
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.search
         title: "Add a layout"
 
@@ -672,176 +401,73 @@ SettingsPage {
         // groups, and a fifth layout is accepted by the parser and then never
         // reached by the cycle. Said out loud only when it is reached -- a
         // limit nobody is near is a sentence that teaches the eye to skip
-        // this part of the card. It sits above the field rather than below
-        // the list, because it is the reason nothing in the list can be
-        // clicked and that is worth knowing before scrolling it.
-        SectionNote {
+        // this part of the page. First, because it is the reason nothing in
+        // the list can be clicked.
+        Note {
             visible: Config.keyboardLayouts.length >= Config.keyboardLayoutMax
 
             text: "Four layouts is the most an xkb keymap can hold. Remove "
                 + "one above before adding another — a fifth would be "
                 + "accepted and then never reached."
-            color: Theme.warning
+            tone: "warning"
         }
 
-        SearchField {
-            x: Theme.groupPadding
-            width: parent.width - Theme.groupPadding * 2
-
+        // It does not grab the keyboard: the page is mostly steppers and
+        // switches, and whoever came for the pointer speed would lose the first
+        // thing they typed.
+        FieldRow {
+            live: true
             placeholder: "Search layouts"
-
-            // NOT focused on arrival. The page is mostly steppers and
-            // switches, and a field that takes the keyboard as soon as the
-            // page is opened would swallow the first thing typed by somebody
-            // who came here for the pointer speed.
-            onTextChanged: root.layoutQuery = text
-            onEscaped: {
-                clear();
-                root.layoutQuery = "";
-            }
+            onEdited: text => root.layoutQuery = text
         }
 
-        // Same ceiling-and-capture arrangement as the network list, and for
-        // the same reason: this is a card of however many layouts xkb happens
-        // to ship -- ninety-nine of them -- inside a page that also scrolls.
-        // 220 is about six rows, enough to see the top of the search results
-        // without the field scrolling off the screen behind them.
-        ScrollList {
-            id: layoutList
+        Group {
+            long: true
 
-            width: parent.width
-            height: Math.min(layoutEntries.implicitHeight, 220)
-            contentHeight: layoutEntries.implicitHeight
+            Repeat {
+                model: root.layoutRows
+                key: "code"
 
-            Column {
-                id: layoutEntries
+                ListRow {
+                    id: entry
 
-                width: layoutList.width
-                spacing: 2
+                    required property var modelData
 
-                Repeater {
-                    model: root.layoutRows
+                    readonly property bool configured:
+                        Config.keyboardLayouts.includes(entry.modelData.code)
+                    readonly property bool addable: !entry.configured
+                        && Config.keyboardLayouts.length < Config.keyboardLayoutMax
 
-                    delegate: Rectangle {
-                        id: entry
+                    // A hundred of them would drown every other answer. The ones
+                    // in the cycle above can be searched for instead.
 
-                        required property var modelData
+                    // Asked for and not read off the entry, which is the old one in
+                    // a row that has moved: see Repeat. The names arrive late and
+                    // reorder the list.
+                    label: Config.layoutName(entry.modelData.code)
 
-                        readonly property string code: entry.modelData.code
-                        readonly property bool configured: Config.keyboardLayouts.includes(entry.code)
-                        // Nothing can be added while the cycle is full.
-                        // Dimmed rather than hidden -- a list that silently
-                        // dropped ninety rows when you added a fourth layout
-                        // would look broken.
-                        readonly property bool addable: !entry.configured
-                            && Config.keyboardLayouts.length < Config.keyboardLayoutMax
+                    // The code, always: it is what the bar shows and what every
+                    // command takes, so this is where somebody learns that the
+                    // pill saying LATAM is this row.
+                    reading: entry.modelData.code
 
-                        // NO `label` HERE, deliberately: SettingsSearch walks
-                        // children and duck-types a row by that property, and
-                        // ninety-nine of them would bury every other answer
-                        // in the window. The four in the cycle above carry one
-                        // instead.
+                    // What a click would do, or that there is nothing to do. One
+                    // already in the cycle is neither hidden nor clickable -- it
+                    // is answered.
+                    mark: entry.configured ? "In cycle" : "+"
+                    interactive: !entry.configured
 
-                        width: layoutEntries.width
-                        implicitHeight: 34
+                    // Dimmed rather than hidden while the cycle is full: a list
+                    // that dropped a hundred rows when you added a fourth layout
+                    // would look broken.
+                    enabled: entry.addable || entry.configured
 
-                        radius: Theme.groupRadius
-                        color: entryMouse.containsMouse && entry.addable
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                        opacity: entry.addable || entry.configured ? 1 : 0.4
-
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animDuration }
-                        }
-
-                        Text {
-                            id: entryName
-
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: entryCode.left
-                            anchors.rightMargin: Theme.itemSpacing
-
-                            text: entry.modelData.name
-                            elide: Text.ElideRight
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize
-                            font.weight: Theme.fontWeight
-                            color: entry.configured ? Theme.textOnSurfaceVariant : Theme.textOnSurface
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        // The code, always: it is what the bar shows and what
-                        // every command takes, so this is where somebody
-                        // learns that the pill saying LATAM is this row.
-                        Text {
-                            id: entryCode
-
-                            anchors.right: entryMark.left
-                            anchors.rightMargin: Theme.itemSpacing
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: entry.code
-                            font.family: Theme.fontFamily
-                            font.pointSize: Theme.fontSize - 1
-                            color: Theme.textOnSurfaceVariant
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.recolorDuration }
-                            }
-                        }
-
-                        // WHAT THIS ROW WOULD DO, on the row itself: a plus
-                        // where the click adds one, and the word where it is
-                        // already yours. A layout already in the cycle is not
-                        // hidden and not clickable -- it is answered. That is
-                        // what keeps this list to one verb: nothing in it
-                        // ever means "switch to" or "remove", which is what
-                        // the card above is for.
-                        //
-                        // The plus is a character and not a glyph from the
-                        // font, the same call StepperRow's buttons make: it
-                        // is one shape everybody reads and it needs no
-                        // codepoint checked against the cmap.
-                        Text {
-                            id: entryMark
-
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.groupPadding
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            text: entry.configured ? "In cycle" : "+"
-                            font.family: Theme.fontFamily
-                            font.pointSize: entry.configured ? Theme.fontSize - 1 : Theme.fontSize + 2
-                            font.weight: entry.configured ? Theme.fontWeight : Font.Bold
-                            color: entry.configured ? Theme.outline
-                                : entryMouse.containsMouse && entry.addable ? Theme.primary
-                                : Theme.outline
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animDuration }
-                            }
-                        }
-
-                        MouseArea {
-                            id: entryMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: entry.addable ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            enabled: entry.addable
-                            onClicked: root.addLayout(entry.code)
-                        }
-                    }
+                    onChosen: root.addLayout(entry.modelData.code)
                 }
             }
         }
     }
+
     // ---------------- Japanese input ----------------
     //
     // ON THIS PAGE RATHER THAN A PAGE OF ITS OWN, and the trade is worth
@@ -854,23 +480,20 @@ SettingsPage {
     // tests/wheel-and-click.py pins. Both shipped compositors answer true,
     // `input-method` works from a terminal on any of them, and "Input" is
     // where somebody looks for how they type.
-    SettingsSection {
-        width: parent.width
+    Section {
         glyph: Icons.keyboard
         title: "Japanese input"
 
         // FIRST, AND ABOVE THE SWITCH. A row that silently does nothing is the
         // thing this says out loud instead.
-        SectionNote {
-            visible: !InputMethod.available
-
-            topPadding: 4
+        Note {
+            visible: !Shell.InputMethod.available
 
             text: "Nothing below will produce a kana: there is no input method "
                 + "engine installed. Tick input-method in "
                 + "`./install.sh apply optional`, and `input-method show` says "
                 + "what it looked for."
-            color: Theme.warning
+            tone: "warning"
         }
 
         // Disabled rather than hidden, for the reason NightLightSection gives:
@@ -879,21 +502,20 @@ SettingsPage {
         ToggleRow {
             glyph: Icons.keyboard
             label: "Japanese input method"
-            checked: InputMethod.enabled
-            enabled: InputMethod.available
+            checked: Shell.InputMethod.enabled
+            enabled: Shell.InputMethod.available
 
-            onToggled: value => InputMethod.setEnabled(value)
+            onToggled: value => Shell.InputMethod.setEnabled(value)
         }
 
-        SectionNote {
-            visible: InputMethod.enabled && InputMethod.available
+        Note {
+            visible: Shell.InputMethod.enabled && Shell.InputMethod.available
 
             text: "Ctrl+Space switches between the ordinary keyboard and "
                 + "Japanese. Wayland applications follow at once; Qt and "
                 + "XWayland ones read XMODIFIERS at login and follow from the "
                 + "next one. Turning this off stops the engine now and keeps "
                 + "it from starting again."
-            font.pointSize: Theme.fontSize - 2
         }
     }
 }

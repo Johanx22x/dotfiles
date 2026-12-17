@@ -498,11 +498,6 @@ QtObject {
     // photographs has: a one-pixel frame at the control radius, a tinted fill
     // of the strip's own colour, and the glyph, the sentence and the buttons on
     // one line inside it.
-    //
-    // The four-pixel inset the frame is pulled in by is NOT here. That one is
-    // the host's, and modules/settings/pages/display/PendingBanner.qml is both
-    // where it is written down and where it says the inset is the theme's to
-    // draw.
     readonly property int bannerPadding: 8
     readonly property real bannerTint: 0.12
 
@@ -571,16 +566,23 @@ QtObject {
     // both are the same colour in a shot taken with transparency off.
     readonly property real layerAlpha: 0.3
 
-    // OURS, and arithmetic rather than a measurement: the toolkit stacks
-    // SettingsCards four apart, the Column the host puts the rows in is fixed
-    // at spacing 2, so each card gives up one pixel at the top and one at the
-    // bottom and the gap adds up to the four Windows draws.
-    readonly property int cardGapInset: 1
+    // Half of SettingsCardSpacing, the 4 the toolkit stacks SettingsCards apart.
+    // Each card keeps two pixels above it and two below, and the lists they are in
+    // have no spacing: that is what lets the rows that share a card touch.
+    readonly property int cardGapInset: 2
 
-    // The margin around a section heading in the toolkit's own sample page:
-    // Margin="0,30,0,6".
-    readonly property int sectionHeaderTop: 30
-    readonly property int sectionHeaderBottom: 6
+    // OURS. Where a card's control leaves its text less than this it moves under
+    // it. The toolkit wraps at a width of the whole card, 476, which is right for
+    // its 120 pixel controls and wrong for a row of seven segments.
+    readonly property int cardLabelMinWidth: 160
+    readonly property int cardStackGap: 12
+
+    // OURS. A list that scrolls on its own shows about eight rows.
+    readonly property int longListHeight: 320
+
+    // OURS. A TextBox in a card, twice the toolkit's minimum: names and paths are
+    // what gets typed here.
+    readonly property int cardFieldWidth: 240
 
     // A PICTOGRAM IS A CHARACTER HERE, so an icon size is a text size. 20 is
     // FontIcon's own default and the box SettingsCard clamps a header icon to;
@@ -648,15 +650,11 @@ QtObject {
     readonly property int captionButtonHeight: 32
     readonly property real captionGlyphSize: Theme.fontSize * 12.5 / 14
 
-    // How far the account block at the top of the navigation pane stands off
-    // the window's top edge, BEYOND the padding the window already gives it.
-    // OURS by arithmetic on the measurement above: the portrait's top edge is
-    // 57 below the window's top in the reference, the host inserts its 16 of
-    // padding and the block inserts its 1 of pill inset, and 40 is what is
-    // left. It exists because the caption strip does: the block is the first
-    // thing the window anchors under its top edge, so the strip's clearance
-    // has nowhere else to live.
-    readonly property int userBlockTopGap: 40
+    // Where the account block and the page title start, from the window's top edge.
+    // OURS, read off ref/settings-system-sound-volumemixer.jpg: the portrait's top
+    // is at 57, and the title's ink is at 51 with about 13 of bearing over it.
+    readonly property int userBlockTop: 57
+    readonly property int pageTitleTop: 38
 
     // ---------------- The Start menu's footer ----------------
     //
@@ -669,10 +667,4 @@ QtObject {
     // tenth, laid over the panel's own colour rather than replacing it.
     readonly property int startFooterHeight: 64
     readonly property real startFooterShade: 0.10
-
-    // And the page title's clearance, for the same reason on the other pane.
-    // OURS: the title's ink starts 51 below the window's top edge in
-    // ref/settings-system-sound-volumemixer.jpg; the host's 16 of margin and
-    // the title line's own ~13 of bearing leave 22 to make up.
-    readonly property int headerTopGap: 22
 }

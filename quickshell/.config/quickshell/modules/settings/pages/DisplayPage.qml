@@ -3,7 +3,7 @@
 //
 // THIS FILE IS THE COMPOSITION AND ALMOST NOTHING ELSE. It used to be 2,607
 // lines and four unrelated jobs, and the parts under pages/display/ are those
-// jobs, one per file. What is left here is the order they are drawn in, the
+// jobs, one per file. What is left here is the order they come in, the
 // four wires between them, and the arguments that are about the page as a whole
 // rather than about any one part:
 //
@@ -16,9 +16,7 @@
 //     DisplayDraft.qml        what WOULD be, and the ten seconds to say so.
 //     ArrangementSection.qml  the drag map, and its own separate countdown.
 //     NightLightSection.qml   the blue-light filter, which touches no monitor.
-//     MonitorCard.qml         one monitor, drawn.
-//     Reading / CycleRow / Chip
-//                             the three controls this page grew in place.
+//     MonitorCard.qml         one monitor.
 //
 // IT TALKS TO ONE SCRIPT AND TO NOTHING ELSE. Every list, every apply and every
 // write goes through ~/.local/bin/desktop-monitors, and there is not a single
@@ -91,17 +89,16 @@
 // -- the revert timer would be the only way out of it, and a safety net is not
 // a design.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs
-import qs.components
-// SettingsPage lives one directory UP, and QML's implicit import covers a
-// file's own directory only.
-import qs.modules.settings
-// The parts this page is composed of, for the same reason: they live one
-// directory DOWN.
+import qs.modules.settings.model
+// The parts this page is composed of. QML's implicit import covers a file's own
+// directory only.
 import qs.modules.settings.pages.display
 
-SettingsPage {
+Page {
     id: root
 
     // Every control here writes a monitor layout into the compositor. Where it
@@ -117,15 +114,13 @@ SettingsPage {
     // ---------------- What the compositor said, last time it was asked ----------------
     //
     // IT IS A READING, NOT A CONTROL. Nothing here holds a monitor's state of
-    // its own: the controls hold a DRAFT, and everything drawn as fact comes
+    // its own: the controls hold a DRAFT, and everything shown as fact comes
     // from `monitorSource.monitors`.
     //
     // NAMED monitorSource AND NOT source, WHICH IS NOT STYLE. The card below
-    // takes a `source` property, and `source: source` written inside a Repeater
-    // delegate resolves the right-hand side against the DELEGATE first: the
-    // card's own property, bound to itself. Qt calls it a binding loop, leaves
-    // the property null, and every reading on every card comes out blank while
-    // the file that is wrong is this one. The same trap is waiting for `draft`,
+    // takes a `source` property, and `source: source` resolves the right-hand
+    // side against the card first: the property bound to itself, left null, and
+    // every reading on every card blank. The same trap is waiting for `draft`,
     // which is why the object below is `displayDraft`.
     MonitorSource {
         id: monitorSource
@@ -150,13 +145,10 @@ SettingsPage {
 
     // ---------------- Re-reading ----------------
     //
-    // THE PAGE'S OWN `visible`, which is the only honest signal here: the
-    // settings window builds every page at startup and keeps them all alive,
-    // showing one at a time. Component.onCompleted fires once, for a page
-    // nobody is looking at, and the window being open says nothing -- nine
-    // other pages are open too.
-    onVisibleChanged: {
-        if (!root.visible)
+    // When somebody is looking, and not Component.onCompleted: every page is built
+    // together and kept alive, so that one fires for a page nobody has opened.
+    onOnScreenChanged: {
+        if (!root.onScreen)
             return;
 
         // The compositor's list, the saved list, and -- once per session --
@@ -167,9 +159,7 @@ SettingsPage {
         // Which blue-light daemon, if any, this session has. Asked here rather
         // than polled or watched: the answer only changes when a package is
         // installed or a session restarts, and both of those end with a trip
-        // back to this page. See NightLightSection.qml, which owns the probe
-        // and has no `visible` of its own worth gating on -- QML allows one
-        // onVisibleChanged handler per object and this page's is here.
+        // back to this page. See NightLightSection.qml, which owns the probe.
         nightLight.probe();
 
         // The forget advice belongs to the visit it was earned in. It says to
@@ -191,63 +181,27 @@ SettingsPage {
     //
     // The other half of this note -- why the PATH is asked for rather than
     // written down -- is in MonitorSource.qml, above the query that asks.
-    Item {
-        width: parent.width
-        // Grows with the notice rather than clipping it, since the sentence
-        // takes two lines at this window's default width and one at a wider
-        // one.
-        implicitHeight: Math.max(30, notice.implicitHeight + 10)
+    ButtonsRow {
+        tone: "muted"
+        text: monitorSource.savedTo === ""
+            ? "Kept changes are written to a generated file, read back on every reload."
+            : `Kept changes are saved to ${monitorSource.savedTo} — generated, read back on every reload.`
 
-        Text {
-            id: notice
-
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.groupPadding
-            anchors.right: rereadChip.left
-            anchors.rightMargin: Theme.itemSpacing
-            anchors.verticalCenter: parent.verticalCenter
-
-            // WRAPS, and does not elide. It elided at first and the window
-            // is not wide enough for the sentence, so what reached the screen
-            // was "Kept changes are saved to ~/.config/hypr/monitors.lua — ge…"
-            // -- the half that says WHERE, cut before the half that says the
-            // file is generated. A settings window is the last place that
-            // should be telling you most of something.
-            text: monitorSource.savedTo === ""
-                ? "Kept changes are written to a generated file, read back on every reload."
-                : `Kept changes are saved to ${monitorSource.savedTo} — generated, read back on every reload.`
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
-            font.pointSize: Theme.fontSize - 1
-            color: Theme.textOnSurfaceVariant
-
-            Behavior on color {
-                ColorAnimation { duration: Theme.recolorDuration }
-            }
-        }
-
-        Chip {
-            id: rereadChip
-
-            anchors.right: parent.right
-            anchors.rightMargin: Theme.groupPadding
-            anchors.verticalCenter: parent.verticalCenter
-
-            label: "Re-read"
-            glyph: Icons.refresh
+        buttons: [{
+            id: "reread",
+            text: "Re-read",
+            glyph: Icons.refresh,
             enabled: !monitorSource.busy
-            // BOTH READINGS, because both can be behind: the compositor's if
-            // something moved a monitor from elsewhere, and the saved list if a
-            // write landed after the page last looked. This chip is the way to
-            // catch up on either without closing the window.
-            onActivated: monitorSource.reread()
-        }
+        }]
+
+        // BOTH READINGS, because both can be behind: the compositor's if something
+        // moved a monitor from elsewhere, and the saved list if a write landed
+        // after the page last looked.
+        onPressed: monitorSource.reread()
     }
 
     ArrangementSection {
         id: arrange
-
-        width: root.width
 
         source: monitorSource
         revertAfter: root.revertAfter
@@ -258,20 +212,24 @@ SettingsPage {
 
     NightLightSection {
         id: nightLight
-
-        width: root.width
     }
 
     // ---------------- One section per connected monitor ----------------
-    Repeater {
+    Repeat {
         model: monitorSource.monitors
+        key: "name"
 
         MonitorCard {
+            id: card
+
             required property var modelData
 
-            width: root.width
-
-            mon: modelData
+            // LOOKED UP AND NOT TAKEN FROM modelData. A ScriptModel keeps the old
+            // value of an entry that changed place, and these change place
+            // whenever an arrangement is applied: the card would go on holding
+            // the position from before, and send it with the next mode.
+            mon: monitorSource.monitors.find(entry => entry.name === card.modelData.name)
+                ?? card.modelData
             source: monitorSource
             draft: displayDraft
             // ANY provisional change locks a card, not only a mode one: an
@@ -286,18 +244,14 @@ SettingsPage {
     //
     // The script is asked when the page appears, so an empty list is either the
     // few milliseconds before the first answer or a genuinely empty reply.
-    // Both are covered by one line: a page that draws nothing at all reads as
+    // Both are covered by one line: a page with nothing on it reads as
     // a page that failed to load.
-    SettingsSection {
-        width: root.width
+    Section {
         visible: monitorSource.monitors.length === 0
         glyph: Icons.monitor
         title: "Monitors"
 
-        SectionNote {
-            topPadding: 4
-            bottomPadding: 4
-
+        Note {
             text: "No monitors reported. `desktop-monitors list` reports the ones actually "
                 + "being driven, so a screen that is switched off in the compositor does "
                 + "not appear here."

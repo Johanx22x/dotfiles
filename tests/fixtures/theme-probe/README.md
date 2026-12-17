@@ -17,7 +17,7 @@ rounding, no animation: `theme.json` sets `cardRadius`, `animDuration` and
   can change while the shell is up, the surfaces are rebuilt and there is no
   config reload. That was measured once, by hand, before most of the surfaces
   existed. `tests/shell-load.sh`'s last phase now measures it every run, and
-  the seven `console.log` lines below are what make it visible from outside the
+  the eight `console.log` lines below are what make it visible from outside the
   process. `modules/ThemeSurface.qml`'s header records the bug this would have
   caught: a `BoundComponent` cannot have its source set after creation, so the
   theme changed and *the old one stayed on screen*.
@@ -49,13 +49,16 @@ should keep meaning something.
 
 ## WHAT IT COVERS
 
-- **All 36 files the host loads by path**: the seven surfaces `shell.qml`
-  builds a `ThemeSurface` for, and the twenty-nine components with a facade
-  -- five of which are the settings window's own chrome, whose facades live
-  under `modules/settings/` rather than under `components/`.
+- **All 20 files the host loads by path**: the eight surfaces `shell.qml`
+  builds a `ThemeSurface` for, and the twelve components with a facade.
   `tests/theme-interface.py` derives that list from the host's own call sites
   and fails naming whatever is missing, so this list cannot silently fall
   behind the interface.
+- **Every kind of settings item, with one drawing.** The host's pages are a
+  model and `settings/` draws it: `Settings.qml` is the window, `ItemDrawing.qml`
+  says which file draws which kind, and here that is `Strip.qml` for all of them,
+  the kind and the label on a magenta strip. It is the least a theme can do and
+  still show every page, and nothing on it can be used.
 - **An empty implementation with a caller.** `components/CornerWedge.qml` is
   `Item { required property CornerWedge row }` and nothing else, and
   `ScreenCorners.qml` still builds the four `ScreenCorner` windows so that the
@@ -69,7 +72,7 @@ should keep meaning something.
   come up clean and this theme would die with "module qs.modules.bar is not
   installed". The comment there says the accident is the whole problem; this is
   the caller that makes it a check.
-- **A swap.** Seven `Component.onCompleted: console.log("theme-probe drew ...")`
+- **A swap.** Eight `Component.onCompleted: console.log("theme-probe drew ...")`
   lines, one per surface. They are the only reason a theme swap is observable
   from outside the process, and they are why this fixture prints anything at
   all. A real theme would not.
@@ -106,9 +109,8 @@ should keep meaning something.
   mirrored `label`/`title`/`glyph`, no write to `row`, `Theme` and `Icons` from
   `import qs` and nothing else, `opacity: root.enabled ? 1 : 0.4` against this
   item's own `enabled`, and the behavioural promises that only a theme file can
-  keep -- the whole row is the target on `ToggleRow`, nothing is clickable on
-  `InfoRow`, no `MouseArea` at all in `ScrollBar`, and a click on a
-  notification card means `dismiss()`.
+  keep -- no `MouseArea` at all in `ScrollBar`, and a click on a notification
+  card means `dismiss()`.
 
 ## WHAT IT DOES NOT COVER, AND SHOULD NOT BE READ AS COVERING
 
@@ -127,19 +129,13 @@ should keep meaning something.
   "pinned", which this shell does not know` was printed twice per
   `tests/shell-load.sh` run while the shell did not know the word. It does now.
 
-- **It is not linted.** `tests/qml-lint.sh` and `tests/qml-rules.sh` both scope
-  themselves to `quickshell/.config/quickshell`, so no linter reads these files
-  and the typed `row` declarations buy nothing here that they buy in genesis.
-  What reads them is `tests/shell-load.sh`, which RUNS them -- and only the
-  ones a startup reaches.
 - **Most of the components are never built by a headless startup.** The
-  settings window's pages are behind `Loader { active: everOpened }`, so a run
-  that opens nothing builds `SearchField` and `ScrollBar` (the settings window
-  holds those eagerly) and the seven surfaces, and leaves most of
-  `components/` unread on disk. A syntax error in `ToggleRow.qml` here is
-  caught by nothing at all. That is the same limit `tests/shell-load.sh`'s
-  header describes for the shell's own tree, and the answer to it is the same:
-  a linter that reads every file whether or not anything runs it.
+  settings pages are not made until the window is opened, so a run that opens
+  nothing builds `ScrollBar` (the settings window has one from the start) and the
+  eight surfaces, and leaves the rest of `components/` and `settings/Strip.qml`
+  unread on disk. That is the same limit `tests/shell-load.sh`'s header describes
+  for the shell's own tree, and `tests/qml-lint.sh`, which reads every file of
+  every theme whether or not anything runs it, is the answer to it here too.
 - **It draws no notification cards**, and it no longer refuses the daemon --
   because there is no longer a daemon for a theme to refuse.
   `modules/notifications/NotificationDaemon.qml` owns
@@ -165,12 +161,12 @@ should keep meaning something.
 
 ## WHAT KEEPS IT IN STEP, HONESTLY
 
-Thirty-nine files that have to track an interface is a real cost, and it is
+Twenty-five files that have to track an interface is a real cost, and it is
 worth being exact about which parts of it are automatic and which are not.
 
 **Automatic: that every file the host loads by path exists here.**
-`tests/theme-interface.py` derives the list of 36 from `shell.qml` and from
-every `Themes.surface("...")` call site, so a thirtieth component split
+`tests/theme-interface.py` derives the list of 20 from `shell.qml` and from
+every `Themes.surface("...")` call site, so a thirteenth component split
 tomorrow makes this fixture incomplete tomorrow, by name, in CI. There is no
 hand-written list to fall behind.
 
@@ -178,18 +174,12 @@ hand-written list to fall behind.
 `tests/shell-load.sh` cold-starts the shell on this theme and fails on the same
 six log strings it uses for the tree.
 
-**Not automatic, and nobody should pretend otherwise: that these files still
-draw the RIGHT thing.** A facade that renames `checked` to `on`, or moves a
-value from `row` to a function, leaves this fixture loading perfectly and
-drawing a row that reads a property nobody sets any more. Nothing here would
-notice. `tests/qml-lint.sh` catches exactly that in genesis, through the typed
-`row`, and it does not read this directory. So the answer today is that
-somebody remembers -- that whoever splits or changes a component updates two
-implementations rather than one, and finds out about the second one only when
-they read the failure from `tests/theme-interface.py` or this paragraph.
+**Automatic: that a component still reads what its facade has.** A facade that
+renames `thumbY` to `position` is a `[missing-property]` in `tests/qml-lint.sh`,
+which reads this directory like any other theme's, through the typed `row`.
 
-That is the honest state of it. The cheapest thing that would fix it is
-teaching `tests/qml-lint.sh` to lint a theme wherever it lives rather than only
-under `quickshell/`; it was left out of the change that added this fixture
-because that script builds a synthetic module tree of its own and extending it
-is a change to the linter rather than to the fixture.
+**Automatic: that every kind of settings item has a drawing.** The map in
+`settings/ItemDrawing.qml` is what `tests/theme-interface.py` reads.
+
+**Not automatic: that these files still draw the RIGHT thing.** `settings/Strip.qml`
+reads a kind and a label and would go on doing so whatever else an item had to say.

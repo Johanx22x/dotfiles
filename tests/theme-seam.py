@@ -1,24 +1,12 @@
 #!/usr/bin/env python3
-"""The three seam rules nothing checked.
+"""The seam rules nothing else checks.
 
-`themes/genesis/components/README.md` closes with a section headed "what the
-directory does not do", and it says this plainly:
+Both load, pass every other test and are wrong, and each fails in a way that is
+worse than a crash because the desktop keeps working.
 
-    Nothing checks rules 3, 4 or 7. All three load, pass every test, and are
-    wrong.
-
-That was true, and each of the three fails in a way that is worse than a crash
-because the desktop keeps working:
-
-RULE 3 -- a theme file must not declare `label`, `title` or `glyph`.
-    modules/settings/SettingsSearch.qml duck-types the live object tree to
-    build its index: a row is anything with a non-empty string `label`, a
-    section anything with a non-empty `title` and no `label`. Its recursion is
-    unconditional, so it walks THROUGH the facade's Loader and into the theme's
-    own item. A theme that mirrors `label` onto itself gives every row two
-    entries, and the settings window looks perfect while its search is wrong.
-    Measured when the rule was written: 2 hits for "Wi-Fi", 2 exact and 6
-    results for "Bluetooth".
+There was a rule 3, against a theme naming a property `label`, `title` or `glyph`:
+the settings search used to walk what was on screen and would find the row twice. It
+reads the settings model now, where a theme has nothing to add.
 
 RULE 4 -- a theme reads `row`, it never writes to it.
     A theme that assigns to `row.checked` has taken a decision the call site
@@ -32,12 +20,6 @@ RULE 7 -- the components whose contract is an ABSENCE must keep it.
     what the control does: in CommunityToolkit's SettingsCard.cs the pointer
     handlers are subscribed only when IsClickEnabled is true, so a card with
     nothing to click never lights up under the pointer either.
-    `MonitorTile` is the same shape for a different reason: its drag belongs to
-    the host, and an input handler in the theme half would fight it.
-    `SettingsNavItem` is the sharpest case, because it once had one: the host
-    keeps a MouseArea there solely for `preventStealing`, which was the fix for
-    a real bug ("Updates does not open"), and that is why the facade publishes
-    `hovered` at all.
 
 COMMENTS COME OFF BEFORE ANY OF IT, and that is not a detail. Every one of
 these files EXPLAINS the rule it is keeping, by name, in prose -- InfoRow's
@@ -68,8 +50,6 @@ REPO = Path(__file__).resolve().parent.parent
 NO_INPUT = {
     "InfoRow.qml": "a reading; rule 7, and SettingsCard does the same",
     "Reading.qml": "a reading; the same promise one directory up",
-    "MonitorTile.qml": "the drag belongs to the host",
-    "SettingsNavItem.qml": "the host keeps the MouseArea for preventStealing",
 }
 
 HANDLERS = ("MouseArea", "TapHandler", "HoverHandler", "DragHandler",
@@ -77,7 +57,6 @@ HANDLERS = ("MouseArea", "TapHandler", "HoverHandler", "DragHandler",
 
 LINE_COMMENT = re.compile(r"//[^\n]*")
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-DECLARES = re.compile(r"property\s+(?:string|alias|var)\s+(label|title|glyph)\b")
 WRITES_ROW = re.compile(r"\brow\.[A-Za-z_][A-Za-z0-9_]*\s*=(?!=)")
 EXPIRES = re.compile(r"\.expire\s*\(")
 
@@ -117,16 +96,6 @@ def main() -> int:
             body = code(qml)
             rel = qml.relative_to(REPO)
 
-            # Rule 3 -- only for the facade-loaded components. A surface is not
-            # in the settings window's tree, so a `title` there reaches nothing.
-            if qml.parent.name == "components":
-                for match in DECLARES.finditer(body):
-                    fail(f"{rel} declares `{match.group(1)}` -- rule 3")
-                    print("theme-seam:   the settings search walks through the "
-                          "facade's Loader into this item and duck-types on "
-                          "that name", file=sys.stderr)
-                    failures += 1
-
             # Rule 4 -- anywhere in a theme.
             for match in WRITES_ROW.finditer(body):
                 fail(f"{rel} writes `{match.group(0).strip()}` -- rule 4")
@@ -161,7 +130,7 @@ def main() -> int:
         return 1
 
     if failures == 0:
-        note(f"{len(themes)} theme(s), {swept} file(s): rules 3, 4 and 7's "
+        note(f"{len(themes)} theme(s), {swept} file(s): rules 4 and 7's "
              f"absences all kept ({checked_absences} absence(s) checked)")
 
     return 1 if failures else 0

@@ -8,18 +8,15 @@
 // screen rather than with the things that are true of the desktop.
 //
 // The state and the schedule both live in NightLight.qml; this section
-// only draws them. See its header for why the schedule is the shell's job
+// only offers them. See its header for why the schedule is the shell's job
 // and the filter is not.
 
 import Quickshell.Io
 import QtQuick
 import qs
-import qs.components
-// SettingsSection lives two directories UP, and QML's implicit import covers a
-// file's own directory only.
-import qs.modules.settings
+import qs.modules.settings.model
 
-SettingsSection {
+Section {
     id: root
 
     glyph: Icons.nightLight
@@ -36,15 +33,13 @@ SettingsSection {
     // wl-gammarelay-rs under niri -- and naming the wrong one is how a
     // person spends an evening trying to start a service that was never
     // going to help.
-    SectionNote {
+    Note {
         visible: !root.nightLightAvailable
-
-        topPadding: 4
 
         text: "Nothing below will reach the screen: this session has no blue-light "
             + "daemon. Hyprland uses hyprsunset and niri uses wl-gammarelay-rs; "
             + "`night-light show` says which one it looked for and what it found."
-        color: Theme.warning
+        tone: "warning"
     }
 
     ToggleRow {
@@ -60,13 +55,10 @@ SettingsSection {
         onToggled: value => NightLight.setEnabled(value)
     }
 
-    SectionNote {
+    Note {
         visible: NightLight.scheduled
 
-        bottomPadding: 4
-
         text: "The schedule below is driving this."
-        font.pointSize: Theme.fontSize - 2
     }
 
     StepperRow {
@@ -130,16 +122,13 @@ SettingsSection {
 
     // Whether there is a daemon to talk to at all, asked when the page is looked
     // at rather than polled. The same argument the Wi-Fi scanner makes: every
-    // page in this window is built and alive, so `visible` is the only honest
-    // signal that somebody is reading this one.
+    // page is built and alive, so the page's `onScreen` is the only honest signal
+    // that somebody is reading this one.
     //
     // It is asked ONCE per visit and not watched, because the answer only
     // changes when a person installs a package or a session restarts -- and
-    // both of those end with a trip back to this page. Asked by DisplayPage, from
-    // its single onVisibleChanged handler, next to the monitor queries -- QML
-    // allows one handler per signal, and this section has no `visible` of its own
-    // that means anything: it is a child of the page and goes wherever the page
-    // goes. `probe()` is the whole of what it asks for.
+    // both of those end with a trip back to this page. Asked by DisplayPage,
+    // next to the monitor queries, through probe().
     //
     // OPTIMISTIC UNTIL THE ANSWER ARRIVES, deliberately: the probe takes a
     // moment and controls that flash from dead to alive on every visit read as a
