@@ -222,10 +222,9 @@ hl.on("hyprland.start", function ()
     -- awww-daemon line here any more.
     --
     -- Removing it was not tidying. The two ran concurrently, and on a video
-    -- wallpaper the script kills awww to keep one surface on the background
-    -- layer: started side by side, the kill could land before the daemon had
-    -- finished coming up and leave it running with a still image over the
-    -- video. Starting the daemon on demand, from the one place that knows
+    -- wallpaper the order they come up in decides which one is on top: started
+    -- side by side, the daemon could finish last and leave a still image over
+    -- the video. Starting the daemon on demand, from the one place that knows
     -- which backend the wallpaper actually needs, cannot race with itself.
     hl.exec_cmd(wallpaperSwitch .. " reapply")
 

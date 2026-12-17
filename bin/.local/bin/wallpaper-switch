@@ -243,6 +243,10 @@ PREVIEW_THREADS="${WALLPAPER_PREVIEW_THREADS:-4}"
 # One file, overwritten on every freeze -- it stands for a moment, not a video.
 STILL_FRAME="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-still.png"
 
+# The frame awww fades to or from when a video is on one side of the change. Kept
+# apart from the one above, which a game may be sitting on.
+SEAM_FRAME="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-seam.png"
+
 mkdir -p "$(dirname "$STATE_FILE")"
 
 # `die`, `warn`, `wait_until` and `compositor` come from the library beside this
@@ -333,6 +337,27 @@ extract_frame() {
     # frame_for's freshness check forever.
     rm -f "$out"
     return 1
+}
+
+# The very first frame of $1, full size, written to $2: what a player shows the
+# moment it starts. Not extract_frame, which looks two seconds in.
+#
+# A VIDEO THAT DOES NOT NAME ITS COLOURS IS READ AS BT.709, which is how the
+# players show it. ffmpeg assumes BT.601, and the tint would jump as the video
+# took over from the picture.
+opening_frame() {
+    local src="$1" out="$2" matrix="" args
+    command -v ffmpeg >/dev/null || return 1
+    matrix="$(ffprobe -v error -select_streams v:0 -show_entries stream=color_space \
+        -of csv=p=0 "$src" 2>/dev/null)"
+
+    rm -f -- "$out"
+    args=(-y -loglevel error -i "$src" -frames:v 1 -update 1)
+    [[ -z "$matrix" || "$matrix" == unknown* ]] \
+        && args+=(-vf "scale=in_color_matrix=bt709,format=rgb24")
+    # Level 1: this file is read once, and packing it tighter only adds a wait.
+    ffmpeg "${args[@]}" -compression_level 1 "$out" </dev/null >/dev/null 2>&1
+    [[ -s "$out" ]]
 }
 
 # Path of the cached thumbnail for a still. Named the way the video caches are
@@ -706,7 +731,7 @@ skwd_capture() {
     if skwd_send "$pid" "$(jq -cn --arg path "$raw" '{freeze: $path}')" &&
        wait_until 60 0.05 test -s "$raw"; then
         ffmpeg -y -loglevel error -f image2 -c:v ppm -i "$raw" -vf "$SKWD_COLOUR_FIX" \
-            -frames:v 1 -update 1 "$out" >/dev/null 2>&1 && rc=0
+            -frames:v 1 -update 1 -compression_level 1 "$out" >/dev/null 2>&1 && rc=0
     fi
     rm -f -- "$raw" "$raw.error"
     return "$rc"
@@ -1081,8 +1106,7 @@ fi
 # ---------------------------------------------------------------
 # 4. Set the wallpaper
 # ---------------------------------------------------------------
-# ONLY ONE BACKEND IS LEFT ALIVE, but the order is BRING UP THEN TEAR DOWN and
-# never the other way round.
+# THE ORDER IS BRING UP THEN TEAR DOWN and never the other way round.
 #
 # The first version killed first, and it was wrong in a way that shows: for the
 # moment between the two there is no surface at all on the background layer, so
@@ -1093,6 +1117,22 @@ fi
 # on top, both are showing A wallpaper, and the one underneath is gone a moment
 # later -- so the worst case is that the new one appears a few frames late,
 # instead of a hole in the middle of the transition.
+#
+# ---- Fading between a still and a video ----
+# awww fades between pictures and skwd between videos, and neither can fade into
+# the other. So awww does every mixed change, with a frame of the video standing
+# in for it, and the two swap while they show the same picture:
+#
+#   still to video   awww fades to the opening frame, then the video starts
+#   video to still   awww is given the frame on screen, the video goes, and awww
+#                    fades from there
+#
+# The second one needs awww ALREADY RUNNING UNDER the video. Started at that
+# point it would come up on top, showing the last picture it remembers. So skwd
+# leaves it alive; the surface mapped last is the one on top, and that is skwd's.
+#
+# mpvpaper does not. It makes its surface again when a monitor comes back, and so
+# does awww, and whichever is second wins: a frozen frame could cover the video.
 
 # The pids owning a layer-shell surface under this namespace, one per line.
 # Hyprland only: niri's layer list has no pid, see below.
@@ -1244,14 +1284,13 @@ awww_shows_everywhere() {
     [[ "$matched" -eq "$total" ]]
 }
 
-# The same question, given time to become true. Long enough to cover a
-# transition: awww goes on reporting the outgoing image while it dissolves, so
-# checking the instant `awww img` returns would fail on every fade.
+# The same question, given time to become true. It says nothing about a fade being
+# over: awww 0.12.1 reports the new image from the moment the fade starts.
 awww_wait_for() {
     wait_until 18 0.15 awww_shows_everywhere "$1"
 }
 
-apply_image() {
+awww_start() {
     # The daemon takes a moment to come up the first time.
     if ! awww query >/dev/null 2>&1; then
         # THE CACHE IS LEFT ON, AND THAT IS A REVERSAL. This used to say
@@ -1294,15 +1333,37 @@ apply_image() {
         spawn_daemon awww-daemon
         wait_until 20 0.15 awww query >/dev/null 2>&1 || true
     fi
+}
 
+# Put $1 up at once, with no transition.
+awww_cut_to() {
+    awww img "$1" --transition-type none >/dev/null 2>&1 && awww_wait_for "$1"
+}
+
+awww_fade_to() {
     # 165 fps = the real refresh rate of both monitors. Any less and the
     # transition looks choppy even when the effect itself is right.
     awww img "$1" \
         --transition-type "$TRANSITION_TYPE" \
         --transition-duration "$TRANSITION_DURATION" \
         --transition-bezier "$TRANSITION_BEZIER" \
-        --transition-fps 165 \
-        || die "awww could not apply the wallpaper"
+        --transition-fps 165
+}
+
+apply_image() {
+    local playing captured=""
+    playing="$(video_pids)"
+
+    # Swap the video for its own frame first, so that the fade starts from what
+    # is on screen. Without a frame the video simply stays until the end.
+    #
+    # Captured BEFORE awww starts: if it was not running, the picture it restores
+    # is this same file, from when the video came in.
+    [[ -n "${playing// /}" ]] && video_capture "$SEAM_FRAME" && captured=1
+    awww_start
+    [[ -n "$captured" ]] && awww_cut_to "$SEAM_FRAME" && video_stop
+
+    awww_fade_to "$1" || die "awww could not apply the wallpaper"
 
     # AND THEN CHECK THAT IT HAPPENED, on every output. "The same picture on
     # every screen" is what this function promises, it was quietly broken for
@@ -1313,9 +1374,7 @@ apply_image() {
     # The retry carries no transition on purpose: a second fade over a picture
     # the eye has already accepted looks like the desktop apologising.
     if ! awww_wait_for "$1"; then
-        awww img "$1" --transition-type none >/dev/null 2>&1
-        awww_wait_for "$1" \
-            || warn "awww left an output on a different image"
+        awww_cut_to "$1" || warn "awww left an output on a different image"
     fi
 
     # Only once the still is up. awww img has returned by here, so the image
@@ -1348,6 +1407,16 @@ apply_video() {
     # behind, four deep, all still playing the first video.
     local old_pids old_layers
     old_pids="$(video_pids)"
+
+    # From a still, fade to the opening frame and let the video start over it.
+    # Failing at any of it costs the fade and nothing else. With a video already
+    # up, awww is underneath and there is nothing to see.
+    if [[ -z "${old_pids// /}" ]] && opening_frame "$1" "$SEAM_FRAME"; then
+        awww_start
+        # Slept through: awww reports the new picture as soon as the fade begins.
+        awww_fade_to "$SEAM_FRAME" >/dev/null 2>&1 && sleep "$TRANSITION_DURATION"
+    fi
+
     old_layers="$(layer_state "$layer")"
 
     video_start "$engine" "$1" || die "$layer could not play the video"
@@ -1356,7 +1425,9 @@ apply_video() {
     # never gets there, both the old backends are left exactly as they were:
     # a wallpaper that did not change is a better failure than a black screen.
     if wait_for_new_layer "$layer" "$old_layers"; then
-        awww kill >/dev/null 2>&1
+        # Why skwd keeps awww: see "Fading between a still and a video".
+        # The wait is for mpvpaper, which has a surface before it has a picture.
+        [[ "$engine" == "skwd" ]] || { sleep 0.3; awww kill >/dev/null 2>&1; }
         # shellcheck disable=SC2086  # a pid list, deliberately split
         [[ -n "${old_pids// /}" ]] && kill $old_pids 2>/dev/null
     elif [[ "$engine" == "skwd" ]]; then
@@ -1416,8 +1487,8 @@ if [[ "$MODE" == "still" ]]; then
         # QML pickers want ONE small deterministic frame per video, and they
         # still get exactly that.
         #
-        # The capture has to happen BEFORE apply_image, which is what stops
-        # mpvpaper: no mpv, no frame to ask for.
+        # The capture has to happen BEFORE the video is stopped: no player, no
+        # frame to ask for.
         STILL="$STILL_FRAME"
         mkdir -p "$(dirname "$STILL")"
         if ! video_capture "$STILL"; then
@@ -1431,9 +1502,12 @@ if [[ "$MODE" == "still" ]]; then
                     || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
             fi
         fi
-        # apply_image brings awww up FIRST and only then stops mpvpaper, so the
-        # background layer is never empty in between.
-        apply_image "$STILL"
+        # awww comes up FIRST and only then does the video stop, so the
+        # background layer is never empty in between. No fade: it is the picture
+        # already on screen.
+        awww_start
+        awww_cut_to "$STILL" || warn "awww left an output on a different image"
+        video_stop
         echo "wallpaper: $(basename "$TARGET") frozen to a still frame"
     else
         echo "wallpaper: $(basename "$TARGET") is already a still, nothing to freeze"
