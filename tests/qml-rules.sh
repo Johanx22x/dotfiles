@@ -440,6 +440,33 @@ else
     note "$singleton_readers read(s) of $singleton_names singleton(s) all import their module"
 fi
 
+# --- nothing with a brace above `pragma Singleton` ---------------------------
+#
+# Quickshell finds its singletons by reading each file down to the pragma, and
+# a `{` or `}` on the way -- in a comment, describing an object's shape -- ends
+# that read early. The file then registers as a plain type: the name resolves,
+# every property on it reads `undefined`, and nothing logs a word. The shell
+# loads, qmllint is content and shell-load passes. It happened twice, the second
+# time to WorkshopState, whose header showed a result as `{ name, path, ... }`.
+brace_heads=()
+brace_checked=0
+while IFS= read -r -d '' f; do
+    grep -qE '^[[:space:]]*pragma[[:space:]]+Singleton' "$f" || continue
+    brace_checked=$(( brace_checked + 1 ))
+    if awk '/^[[:space:]]*pragma[[:space:]]+Singleton/ { exit } /[{}]/ { found = 1 } END { exit !found }' "$f"; then
+        brace_heads+=("${f#"$REPO"/}")
+    fi
+done < <(find "$QML_DIR" -name '*.qml' -type f -print0 | sort -z)
+
+if (( ${#brace_heads[@]} > 0 )); then
+    fail "${#brace_heads[@]} singleton(s) with a brace above their pragma, which unmakes them"
+    printf 'qml-rules:   %s\n' "${brace_heads[@]}" >&2
+elif (( brace_checked == 0 )); then
+    fail "no pragma Singleton found to check for braces above it"
+else
+    note "all $brace_checked singleton(s) keep braces out of the lines above their pragma"
+fi
+
 if [[ $failed -eq 0 ]]; then
     note "the QML tree keeps to its rules"
 fi
