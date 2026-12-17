@@ -75,7 +75,7 @@ Singleton {
     property int maximum: 0
 
     // OFF UNLESS THIS MACHINE SAID IT IS A LAPTOP, and off anyway when there
-    // is no backlight. Two gates, and the header of SystemBattery.qml has the
+    // is no backlight. Two gates, and the header of Batteries.qml has the
     // argument for both: the flag is the intention, the device is the check
     // that the intention is possible. Everything that shows brightness --
     // the dashboard's slider and the island's acknowledgement -- hangs off

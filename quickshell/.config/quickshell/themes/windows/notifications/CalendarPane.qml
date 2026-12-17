@@ -21,6 +21,7 @@
 import Quickshell
 import QtQuick
 import qs
+import qs.modules.clock
 import qs.themes.windows
 
 Column {
@@ -33,29 +34,13 @@ Column {
     // all place themselves against this by hand.
     readonly property int inset: Theme.notificationPadding
 
-    // Which month is drawn, as an offset from the one today is in. Reset when
-    // the panel closes, because it is built fresh every time it opens.
-    property int monthOffset: 0
-
     property bool monthVisible: true
 
-    // The first of the month being drawn. Day 1 of `today's month + offset` --
-    // Date normalises the overflow, so December + 1 is next January.
-    readonly property date firstDay: new Date(clock.date.getFullYear(),
-                                              clock.date.getMonth() + root.monthOffset,
-                                              1)
-
-    // Where the grid starts: back up from the first of the month to the start
-    // of its week, in the locale's own first day. Six rows of seven always,
-    // so the panel does not change height between months.
-    readonly property date gridStart: {
-        const start = new Date(root.firstDay);
-        const lead = (start.getDay() - Qt.locale().firstDayOfWeek + 7) % 7;
-        start.setDate(start.getDate() - lead);
-        return start;
-    }
-
     readonly property int cell: Math.floor((root.width - root.inset * 2) / 7)
+
+    Month {
+        id: month
+    }
 
     spacing: 0
 
@@ -145,7 +130,7 @@ Column {
             anchors.leftMargin: root.inset
             anchors.verticalCenter: parent.verticalCenter
 
-            text: Qt.formatDate(root.firstDay, "MMMM yyyy")
+            text: month.title
             font.family: Theme.fontFamily
             font.pointSize: Fluent.bodySize
             font.weight: Fluent.strongWeight
@@ -163,13 +148,13 @@ Column {
                 content: Icons.chevronDown
                 turn: 180
 
-                onActivated: root.monthOffset -= 1
+                onActivated: month.offset -= 1
             }
 
             ChevronButton {
                 content: Icons.chevronDown
 
-                onActivated: root.monthOffset += 1
+                onActivated: month.offset += 1
             }
         }
     }
@@ -183,17 +168,17 @@ Column {
         spacing: 0
 
         Repeater {
-            model: 7
+            model: month.weekdays
 
             Text {
                 id: weekday
 
-                required property int index
+                required property int modelData
 
                 width: root.cell
                 height: root.cell
 
-                text: Qt.locale().dayName((Qt.locale().firstDayOfWeek + weekday.index) % 7,
+                text: Qt.locale().dayName(weekday.modelData,
                                           Locale.ShortFormat).slice(0, 2)
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.captionSize
@@ -215,24 +200,12 @@ Column {
         spacing: 0
 
         Repeater {
-            model: 42
+            model: month.days
 
             Item {
                 id: dayCell
 
-                required property int index
-
-                readonly property date day: {
-                    const when = new Date(root.gridStart);
-                    when.setDate(when.getDate() + dayCell.index);
-                    return when;
-                }
-
-                readonly property bool inMonth: dayCell.day.getMonth() === root.firstDay.getMonth()
-
-                readonly property bool today: dayCell.day.getFullYear() === clock.date.getFullYear()
-                    && dayCell.day.getMonth() === clock.date.getMonth()
-                    && dayCell.day.getDate() === clock.date.getDate()
+                required property var modelData
 
                 width: root.cell
                 height: root.cell
@@ -244,22 +217,22 @@ Column {
                     height: Fluent.controlHeight
 
                     radius: width / 2
-                    visible: dayCell.today
+                    visible: dayCell.modelData.today
                     color: Theme.primary
                 }
 
                 Text {
                     anchors.centerIn: parent
 
-                    text: dayCell.day.getDate()
+                    text: dayCell.modelData.day
                     font.family: Theme.fontFamily
                     font.pointSize: Fluent.bodySize
                     // Black on the accent circle. Dark mode's accent is the
                     // LIGHT shade of the ramp; this is not a mistake to fix.
                     color: {
-                        if (dayCell.today)
+                        if (dayCell.modelData.today)
                             return Theme.textOnPrimary;
-                        return dayCell.inMonth ? Theme.textOnSurface : Theme.outline;
+                        return dayCell.modelData.inMonth ? Theme.textOnSurface : Theme.outline;
                     }
                 }
             }

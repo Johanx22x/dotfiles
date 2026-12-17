@@ -1,7 +1,8 @@
 // The island: the centre of the bar, showing the one thing that matters now.
 //
-// See modules/island/IslandState.qml for the priority ladder. This file
-// applies it (`mode` below) and draws the three sizes:
+// What it may show comes from the core: OsdState for what was just changed,
+// IslandState for a screen being captured, Track for what is playing. Which of them
+// wins is `mode` below. It draws three sizes:
 //
 //   COLLAPSED  a capsule with one reading. The resting size.
 //   EXPANDED   on hover, and only when there is something to expand INTO --
@@ -60,7 +61,6 @@
 //                       while the pointer is on its way somewhere else
 
 import Quickshell
-import Quickshell.Services.Pipewire
 import Quickshell.Widgets
 import QtQuick.Effects
 import QtQuick
@@ -69,6 +69,7 @@ import qs.modules
 import qs.components
 import qs.modules.island
 import qs.modules.notifications
+import qs.modules.osd
 import qs.modules.recorder
 
 Item {
@@ -123,7 +124,7 @@ Item {
         // is not. Thresholds and their derivation are in SystemStats.qml.
         if (SystemStats.alert)
             return "alert";
-        if (IslandState.ack !== "")
+        if (OsdState.kind !== "")
             return "ack";
         if (RecorderState.recording)
             return "recording";
@@ -138,7 +139,7 @@ Item {
     // sentence instead. Asked positively and in one place, because it is read
     // by both the width and the row's opacity and the alternative was a chain
     // of negations that grew a term every time a sentence was added.
-    readonly property bool valueAck: IslandState.ack === "volume" || IslandState.ack === "brightness"
+    readonly property bool valueAck: OsdState.kind === "volume" || OsdState.kind === "brightness"
 
     // Expansion only means something when the mode has more to give. Hovering
     // the idle capsule should not make it breathe.
@@ -239,40 +240,6 @@ Item {
         return Icons.sourceGlyph(url, root.player.identity ?? "", root.player.desktopEntry ?? "");
     }
 
-    // ---------------- Volume, as an acknowledgement ----------------
-    readonly property var sink: Pipewire.defaultAudioSink
-
-    // Not optional. PipeWire objects are bound lazily: without something
-    // declaring interest in the node its `audio` data is never populated and
-    // volume reads 0 forever.
-    PwObjectTracker {
-        objects: [root.sink]
-    }
-
-    // The shell starting up is not the user changing the volume. Without this
-    // the island flashes a volume readout every time the config reloads,
-    // because binding to the sink counts as the first change.
-    property bool volumeSettled: false
-
-    Timer {
-        interval: 1000
-        running: true
-        onTriggered: root.volumeSettled = true
-    }
-
-    Connections {
-        target: root.sink?.audio ?? null
-        enabled: root.volumeSettled
-
-        function onVolumeChanged(): void {
-            IslandState.flashVolume(Math.round((root.sink?.audio?.volume ?? 0) * 100), root.sink?.audio?.muted ?? false);
-        }
-
-        function onMutedChanged(): void {
-            IslandState.flashVolume(Math.round((root.sink?.audio?.volume ?? 0) * 100), root.sink?.audio?.muted ?? false);
-        }
-    }
-
     // ---------------- Brightness, as an acknowledgement ----------------
     //
     // THE THIRD TIME THIS SHAPE IS USED AND THE SECOND THAT IS A VALUE
@@ -302,30 +269,6 @@ Item {
     // no backlight or with the laptop module switched off, so the handler
     // returns before it can raise anything.
 
-    // The shell starting up is not the user changing the brightness. Exactly
-    // the argument `volumeSettled` makes above, and needed twice over here:
-    // the FileView delivers its first value once the device has been asked
-    // for, so a fresh shell would otherwise flash the current brightness at
-    // whoever just logged in.
-    property bool brightnessSettled: false
-
-    Timer {
-        interval: 1000
-        running: true
-        onTriggered: root.brightnessSettled = true
-    }
-
-    Connections {
-        target: Brightness
-        enabled: root.brightnessSettled
-
-        function onPercentChanged(): void {
-            if (!Brightness.present)
-                return;
-            IslandState.flashBrightness(Brightness.percent);
-        }
-    }
-
     // ---------------- The mute, as an acknowledgement ----------------
     //
     // THE FOURTH TIME THIS SHAPE IS USED, and deliberately the same one as the
@@ -353,28 +296,6 @@ Item {
     // end of the bar and the island is in the middle of it, so nothing is
     // covered either way.
 
-    // The shell starting up is not the user muting anything. The same argument
-    // `volumeSettled` makes, and needed here for a sharper reason: the mute is
-    // PERSISTED, so on a reload with it on the JsonAdapter delivers false and
-    // then true a moment later -- without this guard every restart would flash
-    // "Do not disturb on" at whoever had just logged in.
-    property bool dndSettled: false
-
-    Timer {
-        interval: 1000
-        running: true
-        onTriggered: root.dndSettled = true
-    }
-
-    Connections {
-        target: NotificationState
-        enabled: root.dndSettled
-
-        function onDndChanged(): void {
-            IslandState.flashDnd();
-        }
-    }
-
     // ---------------- Size ----------------
     // What the capsule is aiming at. The Behavior on `capsule.width` is what
     // turns a change here into the morph.
@@ -385,7 +306,7 @@ Item {
         case "ack":
             if (root.valueAck)
                 return ackContent.implicitWidth + root.pad * 2;
-            return (IslandState.ack === "dnd" ? dndAck.implicitWidth : replayAck.implicitWidth) + root.pad * 2;
+            return (OsdState.kind === "dnd" ? dndAck.implicitWidth : replayAck.implicitWidth) + root.pad * 2;
         case "recording":
             return recordingContent.implicitWidth + root.pad * 2;
         case "media":
@@ -687,20 +608,10 @@ Item {
                 // is there -- so they are drawn once rather than copied per
                 // acknowledgement, and the glyph is what says which value is
                 // being talked about. Adding mic mute here is one more branch.
-                text: {
-                    if (IslandState.ack === "brightness")
-                        return Icons.brightness;
-                    if (IslandState.ackMuted)
-                        return Icons.volumeMuted;
-                    if (IslandState.ackValue === 0)
-                        return Icons.volumeLow;
-                    if (IslandState.ackValue < 50)
-                        return Icons.volumeMedium;
-                    return Icons.volumeHigh;
-                }
+                text: OsdState.glyph
                 font.family: Theme.fontFamily
                 font.pointSize: Theme.iconSize
-                color: IslandState.ackMuted ? Theme.outline : Theme.primary
+                color: OsdState.muted ? Theme.outline : Theme.primary
             }
 
             // The bar is the reading; the number is the confirmation. A
@@ -713,10 +624,10 @@ Item {
                 color: Qt.alpha(Theme.textOnSurfaceVariant, 0.3)
 
                 Rectangle {
-                    width: parent.width * Math.min(1, IslandState.ackValue / 100)
+                    width: parent.width * Math.min(1, OsdState.value / 100)
                     height: parent.height
                     radius: parent.radius
-                    color: IslandState.ackMuted ? Theme.outline : Theme.primary
+                    color: OsdState.muted ? Theme.outline : Theme.primary
 
                     Behavior on width {
                         NumberAnimation { duration: Theme.animDuration; easing.type: Easing.OutCubic }
@@ -730,11 +641,11 @@ Item {
                 // 10% while the wheel is being turned.
                 width: 38
                 horizontalAlignment: Text.AlignRight
-                text: IslandState.ackMuted ? "off" : `${IslandState.ackValue}%`
+                text: OsdState.muted ? "off" : `${OsdState.value}%`
                 font.family: Theme.fontFamily
                 font.pointSize: Theme.fontSize
                 font.weight: Font.Bold
-                color: IslandState.ackMuted ? Theme.outline : Theme.textOnSurface
+                color: OsdState.muted ? Theme.outline : Theme.textOnSurface
             }
         }
 
@@ -747,7 +658,7 @@ Item {
 
             anchors.centerIn: parent
             spacing: 9
-            opacity: root.mode === "ack" && IslandState.ack === "replay" ? 1 : 0
+            opacity: root.mode === "ack" && OsdState.kind === "replay" ? 1 : 0
             visible: opacity > 0
 
             Behavior on opacity {
@@ -784,13 +695,13 @@ Item {
         // be the same string in both directions and would read as a label on a
         // mode that had just been turned OFF; naming the state outright is the
         // one wording that cannot be got backwards. It reads NotificationState
-        // directly rather than a payload on IslandState -- see flashDnd there.
+        // directly rather than a payload on OsdState.
         Row {
             id: dndAck
 
             anchors.centerIn: parent
             spacing: 9
-            opacity: root.mode === "ack" && IslandState.ack === "dnd" ? 1 : 0
+            opacity: root.mode === "ack" && OsdState.kind === "dnd" ? 1 : 0
             visible: opacity > 0
 
             Behavior on opacity {

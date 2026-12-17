@@ -1,19 +1,12 @@
 // The bar, as the probe draws it: one magenta strip across the top with the
 // theme's name on it. No widgets, no island, no popout, no clock.
 //
-// IT READS BatteryAlerts, AND THAT IS THE ONE LINE IN THIS FILE THAT IS NOT
-// DECORATION. `modules/bar` is a host module whose only importer is a theme:
-// BatteryAlerts is read by genesis's two battery widgets and by nothing on the
-// host side. Quickshell's startup scan decides which directories become
-// modules by following the imports out of shell.qml, so a host module nothing
-// on that side imports is one the scan reaches only if some theme on the
-// import list happens to import it -- and this fixture is deliberately NOT on
-// that list. `modules/Themes.qml` names BatteryAlerts in `keptInScope` for
-// exactly this case, and the comment there says the accident is the whole
-// problem. This is the caller that turns that line from a precaution into
-// something a check can fail on: delete `keptInScope` and genesis still comes
-// up clean while this theme dies with "module qs.modules.bar is not
-// installed".
+// IT READS Time, AND THAT IS THE ONE LINE HERE THAT IS NOT DECORATION.
+// `modules/clock` is a host module that only themes use. Quickshell's startup scan
+// follows the imports out of shell.qml, so a module nothing there imports is reached
+// only if some theme on that list happens to want it, and this fixture is not on the
+// list. `modules/Themes.qml` names Time in `keptInScope` for exactly this case: delete
+// it and this theme dies with "module qs.modules.clock is not installed".
 //
 // IT PUBLISHES NOTHING TO Surfaces. genesis's bar is the only publisher of
 // `Surfaces.popoutOpen` and the only listener for `dismissPopouts`, both
@@ -30,7 +23,7 @@
 import QtQuick
 import Quickshell
 import qs
-import qs.modules.bar
+import qs.modules.clock
 
 PanelWindow {
     id: root
@@ -53,7 +46,7 @@ PanelWindow {
     Text {
         anchors.centerIn: parent
 
-        text: `PROBE -- battery alert below ${BatteryAlerts.alertBelow}%`
+        text: `PROBE -- ${Time.text}`
         color: "#000000"
         font.family: Theme.fontFamily
     }

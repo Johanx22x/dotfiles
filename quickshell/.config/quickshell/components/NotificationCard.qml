@@ -25,6 +25,7 @@ import Quickshell.Services.Notifications
 import QtQuick
 import qs
 import qs.modules
+import qs.modules.notifications
 
 Item {
     id: root
@@ -36,62 +37,8 @@ Item {
     // assigns to it, so the chevron calls toggleExpanded() below rather than
     // flipping this. It stays a plain property because it is also the only
     // state on this card a CALL SITE could reasonably want to set -- a history
-    // view opening one card already open, say -- and because the clock a few
-    // lines down is bound to it.
+    // view opening one card already open, say.
     property bool expanded: false
-
-    // How long this card stays up, in MILLISECONDS.
-    //
-    // expireTimeout is already in milliseconds -- `notify-send -t 2000`
-    // arrives here as 2000. An earlier version multiplied it by 1000 "to
-    // convert from seconds", which turned every explicit timeout into a
-    // little over half an hour. That is why notifications piled up and never
-    // left: the only ones that expired were the ones asking for the default.
-    //
-    // The two special values come from the desktop notification spec:
-    //   -1  the sender has no opinion -> ours
-    //    0  "never expire"
-    //
-    // "Never" is NOT honoured. Applications reach for it far too easily
-    // (browser notifications especially) and the result is a panel that only
-    // grows. Every setting below is bounded at both ends, so even something
-    // important eventually clears itself.
-    //
-    // ONE DEFAULT PER URGENCY, and this is where the file changed its mind.
-    // It used to say that critical did not follow the setting, because "how
-    // long do I want to read a chat notification" is not an answer to "how
-    // long should the recorder's failure stay up". Those are still two
-    // different questions -- which is the argument for giving them two
-    // different ANSWERS, not for hardcoding one of them. A number written
-    // into the source is not an answer to a question nobody can ask; it only
-    // makes the question unaskable. So the settings page asks all three and
-    // each urgency carries its own number.
-    //
-    // The old behaviour is what the defaults still are: 10 seconds for low
-    // and normal, 30 for critical. Nothing moves until somebody moves it.
-    //
-    // Anything the spec does not define falls to normal, which is the closest
-    // true answer for an urgency this shell has never heard of.
-    readonly property int timeoutSeconds: {
-        switch (root.notification.urgency) {
-        case NotificationUrgency.Low:
-            return Config.notificationTimeoutLow;
-        case NotificationUrgency.Critical:
-            return Config.notificationTimeoutCritical;
-        default:
-            return Config.notificationTimeout;
-        }
-    }
-
-    // SECONDS in Config and multiplied HERE -- the one place in the shell
-    // that conversion happens, so there is one place to get it wrong. Three
-    // settings and still one `* 1000`.
-    readonly property int timeout: {
-        const asked = root.notification.expireTimeout;
-        if (asked > 0)
-            return asked;
-        return root.timeoutSeconds * 1000;
-    }
 
     // Read by the theme to draw the outline. It is on this side because
     // "critical" is the spec's word and the spec's enum, not a style: a theme
@@ -112,6 +59,7 @@ Item {
 
     function toggleExpanded(): void {
         root.expanded = !root.expanded;
+        NotificationDaemon.hold(root.notification, root.expanded);
     }
 
     // THE PANEL'S NUMBER AND NOT THE CARD'S, which is why the width does not
@@ -130,16 +78,6 @@ Item {
     // notification on top of the one below it. Read off the Loader rather than
     // `Loader.item`.
     implicitHeight: Math.max(Theme.groupHeight, drawing.implicitHeight)
-
-    // EXPANDED MEANS THE USER IS READING IT, so the clock stops; collapsing it
-    // again starts a fresh one. The Timer is on this side with the numbers it
-    // counts -- a theme that owned it could not be wrong about the shape of a
-    // card without also being wrong about when notifications leave the screen.
-    Timer {
-        running: !root.expanded
-        interval: root.timeout
-        onTriggered: root.notification.expire()
-    }
 
     // The same in all four pieces. See themes/genesis/components/README.md.
     Loader {

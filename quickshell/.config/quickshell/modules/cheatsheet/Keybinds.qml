@@ -71,7 +71,7 @@ Singleton {
     // A category not named here still appears, after these, in the order the
     // compositor reported it, so a new one is never silently dropped.
     readonly property var categoryOrder: [
-        "Apps", "Windows", "Workspaces", "Capture", "Look", "Media", "Shell"
+        "Apps", "Windows", "Workspaces", "Capture", "Look", "Media", "Input", "Shell"
     ]
 
     // What a backend files a bind under when nobody wrote a description for it.

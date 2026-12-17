@@ -157,7 +157,7 @@ Singleton {
         // bar learned to repeat, and a fourth island is a fourth copy of one
         // sentence. What that question leaves out is the first bar. Off there
         // costs the shipped desktop its volume acknowledgement, its capture
-        // indicator and what is playing -- the whole ladder in IslandState.qml
+        // indicator and what is playing -- the whole ladder in Island.qml
         // -- on the one screen where none of it is a repeat, and it costs it
         // the centre of the bar, which the rest of the layout is arranged
         // around being occupied. SUPER + D still opens the dashboard with the

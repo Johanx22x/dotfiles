@@ -88,7 +88,7 @@ import Quickshell.Io
 import Quickshell.Services.Pipewire
 import QtQuick
 import qs
-import qs.modules.island
+import qs.modules.osd
 
 Singleton {
     id: root
@@ -947,7 +947,7 @@ Singleton {
                     return;
 
                 root.lastClip = clip;
-                IslandState.flashReplay();
+                OsdState.flash("replay", 0, false);
                 Quickshell.execDetached(["notify-send", "-a", "Quickshell", "-i", "camera-video",
                     "Replay saved", clip.split("/").pop()]);
             }

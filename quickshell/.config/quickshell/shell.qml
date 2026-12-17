@@ -40,7 +40,9 @@ import Quickshell
 import Quickshell.Io
 import QtQml
 import qs.modules
+import qs.modules.bar
 import qs.modules.notifications
+import qs.modules.osd
 import qs.modules.recorder
 import qs.modules.settings
 // EVERYTHING ABOVE IS THE HOST: the arbiter, the state singletons, the
@@ -199,6 +201,16 @@ ShellRoot {
     // supposed to remember, which was published while the panel was shut.
     Scope {
         Component.onCompleted: Track.armed
+    }
+
+    // The warning for a flat battery has to arrive whether or not the theme draws one.
+    Scope {
+        Component.onCompleted: Batteries.armed
+    }
+
+    // Built at startup so that the first change of volume is already one it notices.
+    Scope {
+        Component.onCompleted: OsdState.armed
     }
 
     // THE NOTIFICATION DAEMON ANSWERS THE BUS FROM LOGIN, and this line is what

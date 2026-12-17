@@ -15,9 +15,9 @@
 // unread badge on the clock itself, and there is no separate bell. That is why
 // this theme has no bell widget at all.
 
-import Quickshell
 import QtQuick
 import qs
+import qs.modules.clock
 import qs.modules.notifications
 import qs.themes.windows
 
@@ -29,15 +29,6 @@ Item {
 
     implicitWidth: column.implicitWidth + Fluent.trayPadding * 2
     implicitHeight: Fluent.trayItemHeight
-
-    // precision: Minutes rather than Seconds, so the clock wakes once a minute
-    // instead of sixty times, and the date line changes with it.
-    SystemClock {
-        id: clock
-
-        enabled: true
-        precision: SystemClock.Minutes
-    }
 
     Rectangle {
         anchors.fill: parent
@@ -59,7 +50,7 @@ Item {
 
         Text {
             anchors.right: parent.right
-            text: Qt.formatDateTime(clock.date, Config.use24Hour ? "HH:mm" : "hh:mm AP")
+            text: Time.text
             font.family: Theme.fontFamily
             font.pointSize: Fluent.captionSize
             color: Theme.textOnSurface
@@ -68,7 +59,7 @@ Item {
 
         Text {
             anchors.right: parent.right
-            text: Qt.formatDateTime(clock.date, "dd/MM/yyyy")
+            text: Qt.formatDateTime(Time.now, "dd/MM/yyyy")
             font.family: Theme.fontFamily
             font.pointSize: Fluent.captionSize
             color: Theme.textOnSurface

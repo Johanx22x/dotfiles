@@ -56,11 +56,11 @@ should keep meaning something.
   says which file draws which kind, and here that is `Strip.qml` for all of them,
   the kind and the label on a magenta strip. It is the least a theme can do and
   still show every page, and nothing on it can be used.
-- **`keptInScope`.** `bar/Bar.qml` reads `BatteryAlerts` through
-  `import qs.modules.bar`. That module's only importer is a theme, and this
+- **`keptInScope`.** `bar/Bar.qml` reads `Time` through
+  `import qs.modules.clock`. That module's only importer is a theme, and this
   theme is deliberately not on `shell.qml`'s import list -- so if
   `modules/Themes.qml`'s `keptInScope` line were deleted, genesis would still
-  come up clean and this theme would die with "module qs.modules.bar is not
+  come up clean and this theme would die with "module qs.modules.clock is not
   installed". The comment there says the accident is the whole problem; this is
   the caller that makes it a check.
 - **A swap.** Eight `Component.onCompleted: console.log("theme-probe drew ...")`

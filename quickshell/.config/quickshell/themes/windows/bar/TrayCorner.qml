@@ -27,9 +27,9 @@
 // that has no home in the corner does not get one invented for it.
 
 import Quickshell.Services.SystemTray
-import Quickshell.Services.UPower
 import QtQuick
 import qs
+import qs.modules.bar
 import qs.themes.windows
 
 Row {
@@ -138,7 +138,7 @@ Row {
             }
         }
 
-        onActivated: Compositor.switchKeyboardLayout()
+        onActivated: Config.cycleKeyboardLayout()
     }
 
     // THE SYSTEM GROUP: network, volume and battery under ONE backplate and
@@ -150,22 +150,22 @@ Row {
             spacing: 10
 
             Text {
-                text: root.networkGlyph
+                text: Connectivity.networkGlyph
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.captionSize
                 color: Theme.textOnSurface
             }
 
             Text {
-                text: root.volumeGlyph
+                text: Icons.volumeGlyph(Volume.volume, Volume.muted)
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.captionSize
                 color: Theme.textOnSurface
             }
 
             Text {
-                visible: root.hasBattery
-                text: root.batteryGlyph
+                visible: Batteries.system !== null
+                text: Batteries.system?.glyph ?? ""
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.captionSize
                 color: Theme.textOnSurface
@@ -182,32 +182,14 @@ Row {
     // delegate's reads are.
 
     readonly property string layoutCode: {
-        const names = Config.keyboardLayouts;
-        const i = Compositor.keyboardLayouts?.currentIndex ?? 0;
-        const name = names[i] ?? names[0] ?? "";
+        const name = Config.keyboardLayout;
         return name.slice(0, 3).toUpperCase();
     }
 
     readonly property string layoutRegion: {
-        const names = Config.keyboardLayouts;
-        const i = Compositor.keyboardLayouts?.currentIndex ?? 0;
-        const name = names[i] ?? names[0] ?? "";
+        const name = Config.keyboardLayout;
         const dash = name.indexOf("-");
         return dash > 0 ? name.slice(dash + 1, dash + 3).toUpperCase() : "";
-    }
-
-    readonly property string networkGlyph: Icons.wifi
-    readonly property string volumeGlyph: Icons.volumeHigh
-
-    readonly property bool hasBattery: UPower.displayDevice?.isLaptopBattery === true
-
-    readonly property string batteryGlyph: {
-        const d = UPower.displayDevice;
-        if (!d)
-            return Icons.battery;
-        if (d.state === UPowerDeviceState.Charging)
-            return Icons.batteryCharging;
-        return d.percentage < 0.1 ? Icons.batteryAlert : Icons.battery;
     }
 
     signal overflowRequested

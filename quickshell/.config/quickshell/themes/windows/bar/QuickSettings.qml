@@ -23,8 +23,8 @@
 // wrong; its place was.
 
 import QtQuick
-import Quickshell.Services.UPower
 import qs
+import qs.modules.bar
 // qs.modules.notifications for NotificationState, which the do-not-disturb
 // tile reads. Missing, it was a ReferenceError on every open and the tile drew
 // but did nothing -- and qmllint says nothing about it, because the reference
@@ -42,13 +42,6 @@ Item {
 
     // Hoisted here, where every read through them is checked.
     readonly property bool playing: Track.active !== null
-    readonly property string trackTitle: Track.active?.trackTitle ?? ""
-    readonly property string trackArtist: Track.active?.trackArtist ?? ""
-    readonly property string trackApp: Track.active?.identity ?? ""
-    readonly property bool trackPaused: Track.active?.playbackState !== 1
-
-    readonly property int batteryPercent: Math.round((UPower.displayDevice?.percentage ?? 0) * 100)
-    readonly property bool hasBattery: UPower.displayDevice?.isLaptopBattery === true
 
     Column {
         id: column
@@ -74,7 +67,7 @@ Item {
                 anchors.top: parent.top
                 anchors.margins: Fluent.quickPadding
 
-                text: root.trackApp
+                text: Track.app
                 font.family: Theme.fontFamily
                 font.pointSize: Fluent.captionSize
                 color: Theme.textOnSurfaceVariant
@@ -92,7 +85,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: root.trackTitle
+                    text: Track.title
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
                     font.pointSize: Fluent.bodySize
@@ -102,7 +95,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: root.trackArtist
+                    text: Track.performer
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
                     font.pointSize: Fluent.captionSize
@@ -121,11 +114,13 @@ Item {
                     id: transport
 
                     property string transportGlyph: ""
+                    property bool available: true
 
                     signal pressed
 
                     width: 32
                     height: 32
+                    opacity: transport.available ? 1 : 0.36
 
                     Text {
                         anchors.centerIn: parent
@@ -141,6 +136,7 @@ Item {
                         id: transportPointer
 
                         anchors.fill: parent
+                        enabled: transport.available
                         hoverEnabled: true
                         onClicked: transport.pressed()
                     }
@@ -148,17 +144,20 @@ Item {
 
                 Transport {
                     transportGlyph: Icons.skipPrevious
-                    onPressed: Track.active?.previous()
+                    available: Track.canPrevious
+                    onPressed: Track.previous()
                 }
 
                 Transport {
-                    transportGlyph: root.trackPaused ? Icons.play : Icons.pause
-                    onPressed: Track.active?.togglePlaying()
+                    transportGlyph: Track.playing ? Icons.pause : Icons.play
+                    available: Track.canToggle
+                    onPressed: Track.toggle()
                 }
 
                 Transport {
                     transportGlyph: Icons.skipNext
-                    onPressed: Track.active?.next()
+                    available: Track.canNext
+                    onPressed: Track.next()
                 }
             }
         }
@@ -208,9 +207,11 @@ Item {
 
                         QuickTile {
                             cellWidth: grid.cell
-                            tileGlyph: Icons.wifi
-                            caption: "Wi-Fi"
-                            on: true
+                            tileGlyph: Connectivity.networkGlyph
+                            caption: Connectivity.networkLabel
+                            on: Connectivity.online
+                            tileEnabled: Connectivity.hasWifi
+                            onToggled: Connectivity.toggleWifi()
                             split: true
                             onPicked: root.subPageRequested("network")
                         }
@@ -219,7 +220,9 @@ Item {
                             cellWidth: grid.cell
                             tileGlyph: Icons.bluetooth
                             caption: "Bluetooth"
-                            on: true
+                            on: Connectivity.bluetoothOn
+                            tileEnabled: Connectivity.hasBluetooth
+                            onToggled: Connectivity.toggleBluetooth()
                             split: true
                             onPicked: root.subPageRequested("bluetooth")
                         }
@@ -298,7 +301,7 @@ Item {
                 QuickSlider {
                     width: parent.width
                     height: Fluent.quickSliderHeight
-                    sliderGlyph: Volume.muted ? Icons.volumeMuted : Icons.volumeHigh
+                    sliderGlyph: Icons.volumeGlyph(Volume.volume, Volume.muted)
                     value: Volume.volume
                     trailing: true
                     onMoved: fraction => Volume.setVolume(fraction)
@@ -320,11 +323,11 @@ Item {
                         anchors.leftMargin: Fluent.quickPadding
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
-                        visible: root.hasBattery
+                        visible: Batteries.system !== null
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: Icons.battery
+                            text: Batteries.system?.glyph ?? ""
                             font.family: Theme.fontFamily
                             font.pointSize: Fluent.captionSize
                             color: Theme.textOnSurface
@@ -332,7 +335,7 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: `${root.batteryPercent}%`
+                            text: `${Batteries.system?.charge ?? 0}%`
                             font.family: Theme.fontFamily
                             font.pointSize: Fluent.captionSize
                             color: Theme.textOnSurface

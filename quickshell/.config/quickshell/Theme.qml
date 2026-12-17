@@ -223,8 +223,7 @@ Singleton {
     // large background in this tree -- it is field fills, rails, chips and
     // hover tints. Red meets it in exactly two places: the invalid save-path
     // border in RecordingPage.qml:817 over its own field fill (:815), and a
-    // hovered peripheral row (PeripheralBattery.qml:679/:693 over the hover
-    // fill at :661). surfaceContainerHigh is the commoner one and it is the
+    // hovered peripheral row (PeripheralBattery.qml, over its hover fill). surfaceContainerHigh is the commoner one and it is the
     // BAR: every Group pill is glass(surfaceContainerHigh), so the urgent
     // workspace dot (Workspaces.qml:203), the island's alert text
     // (Island.qml:669/:690) and the recording dot (:905) all sit on it. Those
@@ -274,7 +273,7 @@ Singleton {
     // states that would want one -- an `ok` update verdict, a connected
     // network, a paired device, a charging battery -- are `primary` today
     // (UpdatesPage.qml:89 and :315, NetworkPage.qml:406, BluetoothPage.qml:429,
-    // SystemBattery.qml:59, PeripheralBattery.qml:561). Pinning those to a
+    // SystemBattery.qml, PeripheralBattery.qml). Pinning those to a
     // fixed green is a design change with its own case to argue, and it starts
     // at those sites; the property would follow it, not lead it.
     readonly property color warning: palette.warning ?? "#e0af68"
@@ -926,12 +925,13 @@ Singleton {
         printErrors: false
 
         onLoaded: root.adoptManifest(manifestFile.text())
-        // Both declarations, for the reason adoptManifest gives when the file
+        // All three declarations, for the reason adoptManifest gives when the file
         // is there and will not parse: a manifest nobody could read has said
-        // nothing about either of them.
+        // nothing about any of them.
         onLoadFailed: {
             root.adoptPalette(null);
             root.adoptFont(null);
+            root.adoptBar(null);
         }
     }
 

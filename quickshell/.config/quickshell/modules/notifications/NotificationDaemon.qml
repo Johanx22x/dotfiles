@@ -43,11 +43,13 @@
 // drawing.
 
 pragma Singleton
+pragma ComponentBehavior: Bound
 
 import Quickshell
 import Quickshell.Services.Notifications
 // For Connections, and for the array walk below.
 import QtQuick
+import qs
 
 Singleton {
     id: root
@@ -163,6 +165,57 @@ Singleton {
             }
 
             notification.tracked = true;
+        }
+    }
+
+    // ---------------- How long each one stays ----------------
+    //
+    // Here and not on the card: when a notification leaves is the same whichever
+    // theme draws it, and also when none does.
+
+    // Ids of the ones somebody is reading, whose clock is stopped. Letting go starts
+    // a fresh one.
+    property var held: ({})
+
+    function hold(notification: var, value: bool): void {
+        const next = Object.assign({}, root.held);
+        if (value)
+            next[notification.id] = true;
+        else
+            delete next[notification.id];
+        root.held = next;
+    }
+
+    // In milliseconds. What the application asks for wins when it asks for a time;
+    // "for ever" and "you decide" both get the setting for their urgency.
+    function timeoutOf(notification: var): int {
+        if (notification.expireTimeout > 0)
+            return notification.expireTimeout;
+        switch (notification.urgency) {
+        case NotificationUrgency.Low:      return Config.notificationTimeoutLow * 1000;
+        case NotificationUrgency.Critical: return Config.notificationTimeoutCritical * 1000;
+        default:                           return Config.notificationTimeout * 1000;
+        }
+    }
+
+    Instantiator {
+        model: server.trackedNotifications
+
+        delegate: Timer {
+            id: clock
+
+            required property Notification modelData
+
+            readonly property int notificationId: clock.modelData.id
+
+            running: root.held[clock.notificationId] !== true
+            interval: root.timeoutOf(clock.modelData)
+            onTriggered: clock.modelData.expire()
+
+            Component.onDestruction: {
+                if (root.held[clock.notificationId])
+                    root.hold({ id: clock.notificationId }, false);
+            }
         }
     }
 

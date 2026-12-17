@@ -27,7 +27,6 @@
 // something declaring interest in the node, its `audio` data is never
 // populated and the volume reads 0 forever.
 
-import Quickshell.Services.Pipewire
 import QtQuick
 import qs
 import "../widgets"
@@ -46,18 +45,14 @@ Item {
     property color rest: Qt.alpha(root.ink, 0.13)
     property color wash: Qt.alpha(root.ink, 0.26)
 
-    readonly property var sink: Pipewire.defaultAudioSink
-    readonly property bool muted: sink?.audio?.muted ?? false
-    readonly property real volume: sink?.audio?.volume ?? 0
-
     // The keyboard keys go to 150% on purpose (see hyprland.lua) and this
     // rail only represents 0..100: past that the fill would be drawn wider
     // than its own track. Colouring the overflow says "above the limit"
     // without the row growing a second scale nobody asked for.
-    readonly property bool overamplified: root.volume > 1.001
+    readonly property bool overamplified: Volume.volume > 1.001
 
     readonly property color accent: {
-        if (root.muted)
+        if (Volume.muted)
             return Qt.alpha(root.ink, 0.35);
         return root.overamplified ? Theme.warning : Qt.alpha(root.ink, 0.88);
     }
@@ -65,20 +60,7 @@ Item {
     // Shared with the sound page rather than decided twice -- see the note on
     // the function in Icons.qml.
     readonly property string glyph: Icons.outputGlyph(
-        `${sink?.name ?? ""} ${sink?.description ?? ""}`, root.muted, root.volume)
-
-    function setVolume(value: real): void {
-        if (!root.sink?.audio)
-            return;
-        // Capped at 1.0. Above that PipeWire applies gain in software and the
-        // sound distorts; the keyboard keys allow it deliberately, a pointer
-        // should not do it by accident.
-        root.sink.audio.volume = Math.max(0, Math.min(1, value));
-    }
-
-    PwObjectTracker {
-        objects: [root.sink]
-    }
+        `${Volume.sink?.name ?? ""} ${Volume.sink?.description ?? ""}`, Volume.muted, Volume.volume)
 
     implicitHeight: 34
 
@@ -104,7 +86,7 @@ Item {
             text: root.glyph
             font.family: Theme.fontFamily
             font.pointSize: Theme.iconSize
-            color: root.muted ? Qt.alpha(root.ink, 0.5) : root.ink
+            color: Volume.muted ? Qt.alpha(root.ink, 0.5) : root.ink
 
             Behavior on color {
                 ColorAnimation { duration: Theme.animDuration }
@@ -117,10 +99,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (root.sink?.audio)
-                    root.sink.audio.muted = !root.sink.audio.muted;
-            }
+            onClicked: Volume.toggleMuted()
         }
     }
 
@@ -135,12 +114,12 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
 
-        text: root.muted ? "muted" : `${Math.round(root.volume * 100)}%`
+        text: Volume.muted ? "muted" : `${Volume.percent}%`
         font.family: Theme.fontFamily
         font.pointSize: Theme.fontSize
         font.weight: Font.Bold
         color: {
-            if (root.muted)
+            if (Volume.muted)
                 return Qt.alpha(root.ink, 0.5);
             return root.overamplified ? Theme.warning : root.ink;
         }
@@ -161,12 +140,12 @@ Item {
         anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
 
-        value: root.volume
+        value: Volume.volume
         maximum: 1
 
         accent: root.accent
         railColor: Qt.alpha(root.ink, 0.18)
 
-        onMoved: value => root.setVolume(value)
+        onMoved: value => Volume.setVolume(Math.min(1, value))
     }
 }

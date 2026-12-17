@@ -358,20 +358,23 @@ declare -A BASELINE=(
     # --- the shell tree, themes excluded: 115 warnings -----------------------
     [shell:unqualified]=8
     [shell:signal-handler-parameters]=0
-    [shell:unresolved-type]=4
+    # One of these is Connectivity.qml: Quickshell does not export BluetoothAdapter.
+    [shell:unresolved-type]=5
     [shell:uncreatable-type]=2
     # 29 and not 27 since the settings pages became a model: typed as they are now,
     # two more reads of an ObjectModel's `values` are visible to the linter, which
-    # does not know the property. A hundred [unqualified] went the other way.
-    [shell:missing-property]=29
+    # does not know the property. A hundred [unqualified] went the other way. 35 since
+    # Connectivity, Batteries and Track read those lists: the same reads, that the
+    # themes used to make one by one.
+    [shell:missing-property]=35
     [shell:incompatible-type]=1
     [shell:redundant-optional-chaining]=7
     [shell:unused-imports]=0
     [shell:duplicate-property-binding]=0
 
     # --- genesis: 155 warnings ----------------------------------------------
-    [genesis:unqualified]=101
-    [genesis:missing-property]=20
+    [genesis:unqualified]=95
+    [genesis:missing-property]=16
     [genesis:unresolved-type]=0
     [genesis:uncreatable-type]=7
     [genesis:signal-handler-parameters]=0
@@ -457,7 +460,7 @@ declare -A BASELINE=(
     # a block does not help. That was MEASURED after the comment at the site
     # claimed it did: both forms produce the same two warnings at the same
     # line, because what cannot be resolved is `margins` itself.
-    [windows:unqualified]=37
+    [windows:unqualified]=32
 
     [windows:missing-property]=5
 

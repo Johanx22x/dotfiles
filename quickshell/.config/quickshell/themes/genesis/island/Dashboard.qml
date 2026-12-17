@@ -132,6 +132,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick
 import qs
+import qs.modules.clock
 import qs.modules.island
 import qs.modules.wallpaper
 // Relative, because this theme is loaded by path and does not name itself.
@@ -767,15 +768,6 @@ Item {
         target: SystemStats
         property: "active"
         value: root.visible
-    }
-
-    // MINUTES, the same choice the bar's clock made: the two things reading
-    // this are a "HH:mm" and a date, so a per-second tick is fifty-nine
-    // wake-ups an hour that redraw the same two strings.
-    SystemClock {
-        id: dashClock
-
-        precision: SystemClock.Minutes
     }
 
     // ---------------- The wall itself ----------------
@@ -1483,7 +1475,7 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatDateTime(dashClock.date, "HH:mm")
+                    text: Time.text
                     font.family: Theme.fontFamily
                     font.pointSize: root.clockSize
                     font.weight: Font.Bold
@@ -1497,7 +1489,7 @@ Item {
                     // it is doing a job: a date set in the same case as the
                     // title across the panel would read as a second heading
                     // rather than as a caption under the time.
-                    text: Qt.formatDate(dashClock.date, "dddd, d MMMM").toUpperCase()
+                    text: Qt.formatDate(Time.now, "dddd, d MMMM").toUpperCase()
                     font.family: Theme.fontFamily
                     font.pointSize: root.labelSize
                     font.letterSpacing: 1.4
