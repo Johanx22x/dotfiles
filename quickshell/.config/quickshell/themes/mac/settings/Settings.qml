@@ -14,7 +14,8 @@ import "../components"
 FloatingWindow {
     id: root
 
-    title: "Settings"
+    // The compositors' rules find the window by this title: it is what makes it float.
+    title: "Shell settings"
     visible: SettingsState.isOpen
     onClosed: SettingsState.close()
 
@@ -22,14 +23,29 @@ FloatingWindow {
     implicitHeight: 640
     minimumSize: Qt.size(720, 480)
 
+    // A window's blur is the compositor's, unlike the panels': niri rounds it at the
+    // 10 px of its own window rule, so the corners here are those.
+    readonly property int corner: 10
+
     // Its own corners are round, so what is behind them has to show.
     color: "transparent"
     surfaceFormat.opaque: false
 
     Rectangle {
         anchors.fill: parent
-        radius: 12
-        color: Theme.surfaceContainer
+        radius: root.corner
+        color: Mac.frosted ? Theme.glass(Theme.surfaceContainer) : Theme.surfaceContainer
+    }
+
+    // The page is denser than the sidebar: that is where there is text to read.
+    Rectangle {
+        x: sidebar.width
+        width: parent.width - x
+        height: parent.height
+        topRightRadius: root.corner
+        bottomRightRadius: root.corner
+        visible: Mac.frosted
+        color: Qt.alpha(Theme.surfaceContainer, 0.45)
     }
 
     FocusScope {
@@ -43,8 +59,8 @@ FloatingWindow {
 
             width: Theme.railWidth
             height: parent.height
-            topLeftRadius: 12
-            bottomLeftRadius: 12
+            topLeftRadius: root.corner
+            bottomLeftRadius: root.corner
             color: Qt.rgba(1, 1, 1, 0.04)
 
             Row {
