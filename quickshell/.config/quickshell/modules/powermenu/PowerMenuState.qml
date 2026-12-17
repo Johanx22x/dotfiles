@@ -51,10 +51,57 @@ Singleton {
         root.isOpen = !root.isOpen;
     }
 
+    // ---------------- The entries ----------------
+    //
+    // In order of how much they cost you. A surface reads this list rather than
+    // spelling it out, so an action added here appears in every theme.
+    //
+    // `label` is a default: a theme that calls it something else looks its own
+    // word up by `id`. `severity` is how bad a misclick is, and which colour
+    // that deserves, if any, is the theme's answer.
+    readonly property var actions: [
+        { id: "logout", label: "Log out", glyph: Icons.logout, severity: "warning" },
+        { id: "reboot", label: "Restart", glyph: Icons.restart, severity: "critical" },
+        { id: "poweroff", label: "Shut down", glyph: Icons.power, severity: "critical" }
+    ]
+
+    function run(id: string): void {
+        switch (id) {
+        case "logout":   root.logout(); break;
+        case "reboot":   root.reboot(); break;
+        case "poweroff": root.poweroff(); break;
+        default: console.warn(`PowerMenuState: no action called ${id}`);
+        }
+    }
+
+    // Which entry the keyboard is on, -1 for none.
+    //
+    // NOTHING IS ARMED WHEN THE MENU OPENS, and that is the guard against an
+    // accidental shutdown: Enter on a menu that preselected its first entry is a
+    // logout nobody asked for. The first arrow key is what selects. It is here
+    // so that no theme can get it wrong.
+    property int selected: -1
+
+    onIsOpenChanged: root.selected = -1
+
+    // Wraps at both ends, and the first press from -1 enters from the end the
+    // key points at.
+    function step(delta: int): void {
+        const count = root.actions.length;
+        if (root.selected < 0)
+            root.selected = delta > 0 ? 0 : count - 1;
+        else
+            root.selected = (root.selected + delta + count) % count;
+    }
+
+    function activate(): void {
+        if (root.selected >= 0)
+            root.run(root.actions[root.selected].id);
+    }
+
     // ---------------- What the entries do ----------------
     //
-    // Here and not in a theme: a theme decides how these look, what they are
-    // called and where they sit, and none of that should be able to get a
+    // Here and not in a theme: a theme decides how these look and where they sit, and none of that should be able to get a
     // shutdown wrong.
     //
     // EACH ONE CLOSES THE MENU FIRST. It should be gone before the session

@@ -27,10 +27,12 @@
 // WHAT PROTECTS AGAINST AN ACCIDENTAL SHUTDOWN
 // The old menu put "Cancel" first because wofi preselects its first entry and
 // a stray Enter would otherwise fire it. This one starts with NOTHING
-// selected -- `selected` is -1, not 0 -- so Enter on a freshly opened menu
+// selected -- PowerMenuState.selected is -1, not 0 -- so Enter on a freshly opened menu
 // has nothing to activate. The first arrow key is what selects, which makes
 // arming an action deliberate. That is also why the Cancel card is gone: it
 // was a button whose job is already done three times over.
+
+pragma ComponentBehavior: Bound
 
 import Quickshell
 import Quickshell.Wayland
@@ -49,50 +51,6 @@ PanelWindow {
     readonly property int cardWidth: 220
     readonly property int cardHeight: 180
     readonly property int cardGap: 20
-
-    // The entries, in order of how much they cost you: log out, then restart,
-    // then the one that leaves the machine off.
-    //
-    // What each one does is PowerMenuState's, including closing this first.
-    readonly property var actions: [
-        {
-            glyph: Icons.logout,
-            label: "Log out",
-            accent: Theme.warning,
-            perform: () => PowerMenuState.logout()
-        },
-        {
-            glyph: Icons.restart,
-            label: "Restart",
-            accent: Theme.critical,
-            perform: () => PowerMenuState.reboot()
-        },
-        {
-            glyph: Icons.power,
-            label: "Shut down",
-            accent: Theme.critical,
-            perform: () => PowerMenuState.poweroff()
-        }
-    ]
-
-    // Which entry the keyboard is on. -1 means none, which is the state every
-    // open starts in; see the note above.
-    property int selected: -1
-
-    // Wraps at both ends, and the first press from -1 enters the row from the
-    // side the key points at: Right lands on the first card, Left on the last.
-    function move(delta: int): void {
-        const count = root.actions.length;
-        if (root.selected < 0)
-            root.selected = delta > 0 ? 0 : count - 1;
-        else
-            root.selected = (root.selected + delta + count) % count;
-    }
-
-    function activate(): void {
-        if (root.selected >= 0)
-            root.actions[root.selected].perform();
-    }
 
     screen: modelData
     visible: PowerMenuState.isOpen
@@ -134,14 +92,12 @@ PanelWindow {
 
     // WHERE THE BLUR GOES, ASKED FOR BY THE SURFACE ITSELF.
 
-    // Every open starts with nothing armed, and the sheet has to be told to
-    // take focus: the surface holding the keyboard is not the same thing as
+    // The sheet has to be told to take focus: the surface holding the keyboard is not the same thing as
     // an item inside it being the one that receives the keys.
     Connections {
         target: PowerMenuState
 
         function onIsOpenChanged(): void {
-            root.selected = -1;
             if (PowerMenuState.isOpen)
                 sheet.forceActiveFocus();
         }
@@ -178,17 +134,17 @@ PanelWindow {
         focus: true
 
         Keys.onEscapePressed: PowerMenuState.close()
-        Keys.onLeftPressed: root.move(-1)
-        Keys.onRightPressed: root.move(1)
-        Keys.onReturnPressed: root.activate()
-        Keys.onEnterPressed: root.activate()
+        Keys.onLeftPressed: PowerMenuState.step(-1)
+        Keys.onRightPressed: PowerMenuState.step(1)
+        Keys.onReturnPressed: PowerMenuState.activate()
+        Keys.onEnterPressed: PowerMenuState.activate()
         // Home row for the same two moves, since the rest of the session is
         // driven that way.
         Keys.onPressed: event => {
             if (event.key === Qt.Key_H)
-                root.move(-1);
+                PowerMenuState.step(-1);
             else if (event.key === Qt.Key_L)
-                root.move(1);
+                PowerMenuState.step(1);
             else
                 return;
 
@@ -207,7 +163,7 @@ PanelWindow {
             spacing: root.cardGap
 
             Repeater {
-                model: root.actions
+                model: PowerMenuState.actions
 
                 Rectangle {
                     id: card
@@ -218,13 +174,15 @@ PanelWindow {
                     // Hover and keyboard selection are the same state on
                     // purpose: there is one "this is the one" look, and it
                     // does not matter which device armed it.
-                    readonly property bool active: mouse.containsMouse || root.selected === card.index
+                    readonly property color accent: card.modelData.severity === "critical"
+                        ? Theme.critical : Theme.warning
+                    readonly property bool active: mouse.containsMouse || PowerMenuState.selected === card.index
 
                     implicitWidth: root.cardWidth
                     implicitHeight: root.cardHeight
                     radius: Theme.cardRadius
 
-                    color: card.active ? Qt.alpha(card.modelData.accent, 0.22) : Theme.glass(Theme.surfaceContainerHigh)
+                    color: card.active ? Qt.alpha(card.accent, 0.22) : Theme.glass(Theme.surfaceContainerHigh)
 
                     Behavior on color {
                         ColorAnimation { duration: Theme.animDuration }
@@ -244,7 +202,7 @@ PanelWindow {
                             font.pointSize: 40
                             // The glyph moves with the card rather than
                             // sitting static over a shifting background.
-                            color: card.active ? card.modelData.accent : Theme.textOnSurfaceVariant
+                            color: card.active ? card.accent : Theme.textOnSurfaceVariant
 
                             Behavior on color {
                                 ColorAnimation { duration: Theme.animDuration }
@@ -273,8 +231,8 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
                         // Pointing at a card also arms it for the keyboard,
                         // so the two never disagree about which one is next.
-                        onEntered: root.selected = card.index
-                        onClicked: card.modelData.perform()
+                        onEntered: PowerMenuState.selected = card.index
+                        onClicked: PowerMenuState.run(card.modelData.id)
                     }
                 }
             }

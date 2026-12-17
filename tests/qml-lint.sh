@@ -367,7 +367,7 @@ declare -A BASELINE=(
     [shell:duplicate-property-binding]=0
 
     # --- genesis: 155 warnings ----------------------------------------------
-    [genesis:unqualified]=125
+    [genesis:unqualified]=121
     [genesis:missing-property]=24
     [genesis:unresolved-type]=0
     [genesis:uncreatable-type]=6
@@ -454,7 +454,7 @@ declare -A BASELINE=(
     # a block does not help. That was MEASURED after the comment at the site
     # claimed it did: both forms produce the same two warnings at the same
     # line, because what cannot be resolved is `margins` itself.
-    [windows:unqualified]=50
+    [windows:unqualified]=48
 
     # FOUR READS THROUGH THE PICKER LOADER, all of them launcher/Launcher.qml
     # calling `move()` and `activate()` on a `Loader.item` typed QObject. The

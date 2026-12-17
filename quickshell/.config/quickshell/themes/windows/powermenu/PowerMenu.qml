@@ -19,13 +19,9 @@
 // pitch rather than a 32px one. A menu whose highlight runs edge to edge is
 // drawing a list box.
 //
-// THE ACTIONS ARE THE PART THAT IS NOT DRAWING. Compositor.logout(), then
-// `systemctl reboot`, then `systemctl poweroff`, spawned as argument lists and
-// never through a shell. That the shell's power actions are theme-side at all
-// is a fact about where the seam was cut rather than a decision taken here,
-// and getting one of them wrong is not a cosmetic bug -- they are carried over
-// invocation for invocation and were diffed against the last drawing of this
-// file rather than written from memory.
+// What the entries are and what each one does is PowerMenuState's.
+
+pragma ComponentBehavior: Bound
 
 import Quickshell
 import Quickshell.Wayland
@@ -59,50 +55,13 @@ PanelWindow {
     readonly property int itemInsetV: 2
     readonly property int presenterPadV: 2
 
-    // The entries, in order of how much they cost you.
-    //
-    // What each one does is PowerMenuState's, including closing this first.
-    //
-    // NO GLYPHS. MenuFlyoutItem has an icon column and Windows' power entries
-    // leave it empty; MenuFlyoutItemForeground is TextFillColorPrimary in every
-    // state, so a red "Shut down" would be a colour the real menu does not
-    // contain.
-    readonly property var actions: [
-        {
-            label: "Sign out",
-            perform: () => PowerMenuState.logout()
-        },
-        {
-            label: "Restart",
-            perform: () => PowerMenuState.reboot()
-        },
-        {
-            label: "Shut down",
-            perform: () => PowerMenuState.poweroff()
-        }
-    ]
-
-    // Which entry the keyboard is on, -1 for none.
-    //
-    // NOTHING IS ARMED WHEN THE MENU OPENS, and that is a guard rather than a
-    // detail: Enter on a menu that preselected its first entry is a sign-out
-    // nobody asked for. The first arrow key is what selects. Windows' own
-    // flyout preselects nothing either.
-    property int selected: -1
-
-    // Wraps at both ends. From -1 the list is entered from the end the key
-    // points at: Down lands on the first entry, Up on the last.
-    function move(delta: int): void {
-        const count = root.actions.length;
-        if (root.selected < 0)
-            root.selected = delta > 0 ? 0 : count - 1;
-        else
-            root.selected = (root.selected + delta + count) % count;
-    }
-
-    function activate(): void {
-        if (root.selected >= 0)
-            root.actions[root.selected].perform();
+    // NO GLYPHS AND NO COLOUR. MenuFlyoutItem has an icon column and Windows'
+    // power entries leave it empty; MenuFlyoutItemForeground is
+    // TextFillColorPrimary in every state, so a red "Shut down" would be a
+    // colour the real menu does not contain. The one word Windows changes is
+    // the first.
+    function labelOf(action: var): string {
+        return action.id === "logout" ? "Sign out" : action.label;
     }
 
     // How much room the longest entry needs, measured in the face it is drawn
@@ -115,8 +74,8 @@ PanelWindow {
             return 0;
 
         let widest = 0;
-        for (const action of root.actions)
-            widest = Math.max(widest, labelMetrics.advanceWidth(action.label));
+        for (const action of PowerMenuState.actions)
+            widest = Math.max(widest, labelMetrics.advanceWidth(root.labelOf(action)));
 
         return Math.ceil(widest);
     }
@@ -169,7 +128,6 @@ PanelWindow {
         target: PowerMenuState
 
         function onIsOpenChanged(): void {
-            root.selected = -1;
             if (PowerMenuState.isOpen)
                 sheet.forceActiveFocus();
         }
@@ -208,17 +166,17 @@ PanelWindow {
         focus: true
 
         Keys.onEscapePressed: PowerMenuState.close()
-        Keys.onUpPressed: root.move(-1)
-        Keys.onDownPressed: root.move(1)
-        Keys.onReturnPressed: root.activate()
-        Keys.onEnterPressed: root.activate()
+        Keys.onUpPressed: PowerMenuState.step(-1)
+        Keys.onDownPressed: PowerMenuState.step(1)
+        Keys.onReturnPressed: PowerMenuState.activate()
+        Keys.onEnterPressed: PowerMenuState.activate()
         // The home row does the same two moves, since the rest of the session
         // is driven that way.
         Keys.onPressed: event => {
             if (event.key === Qt.Key_K)
-                root.move(-1);
+                PowerMenuState.step(-1);
             else if (event.key === Qt.Key_J)
-                root.move(1);
+                PowerMenuState.step(1);
             else
                 return;
 
@@ -323,7 +281,7 @@ PanelWindow {
                 spacing: root.itemInsetV * 2
 
                 Repeater {
-                    model: root.actions
+                    model: PowerMenuState.actions
 
                     Rectangle {
                         id: entry
@@ -335,7 +293,7 @@ PanelWindow {
                         // single "this is the one next" look and it does not
                         // matter which device armed it.
                         readonly property bool current: pointer.containsMouse
-                            || root.selected === entry.index
+                            || PowerMenuState.selected === entry.index
 
                         // A read of `parent`, which the Column above gives an
                         // explicit width, rather than of an id from outside the
@@ -371,7 +329,7 @@ PanelWindow {
                             anchors.rightMargin: Fluent.controlPaddingH
                             anchors.verticalCenter: parent.verticalCenter
 
-                            text: entry.modelData.label
+                            text: root.labelOf(entry.modelData)
                             elide: Text.ElideRight
 
                             font.family: Theme.fontFamily
@@ -403,8 +361,8 @@ PanelWindow {
                             // Pointing at an entry also arms it for the keyboard,
                             // so the two can never disagree about which one is
                             // next.
-                            onEntered: root.selected = entry.index
-                            onClicked: entry.modelData.perform()
+                            onEntered: PowerMenuState.selected = entry.index
+                            onClicked: PowerMenuState.run(entry.modelData.id)
                         }
                     }
                 }

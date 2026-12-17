@@ -34,6 +34,8 @@
 // made with. Same for the scroll bar. See the note at keyGutter for why those
 // numbers cross the seam rather than being chosen on the far side of it.
 
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Wayland
 import QtQuick
@@ -245,53 +247,9 @@ PanelWindow {
         font.weight: Fluent.strongWeight
     }
 
-    // Shape: [ { name: "Apps", binds: [ { keys: [...], text: "..." } ] } ].
-    // Built at the bottom of this file.
-    readonly property var groups: root.groupedBinds
-
-    // The order the categories are shown in: roughly how often you reach for
-    // them, with the shell's own controls last. A category not named here still
-    // appears, at the end, in the order the compositor reported it -- so a new
-    // one is never silently dropped.
-    readonly property var categoryOrder: [
-        "Apps", "Windows", "Workspaces", "Capture", "Look", "Media", "Shell"
-    ]
-
-    // ---------------- Turning a keysym into something readable ----------------
-    //
-    // Left alone, xkb keysyms and mouse codes read like config rather than like
-    // the key under your finger.
-    readonly property var keyNames: ({
-        "RETURN": "Enter",
-        "SPACE": "Space",
-        "ESCAPE": "Esc",
-        "slash": "/",
-        "left": "←",
-        "right": "→",
-        "up": "↑",
-        "down": "↓",
-        "mouse_up": "Scroll ↑",
-        "mouse_down": "Scroll ↓",
-        "mouse:272": "LMB",
-        "mouse:273": "RMB",
-        "XF86AudioRaiseVolume": "Vol +",
-        "XF86AudioLowerVolume": "Vol −",
-        "XF86AudioMute": "Mute",
-        "XF86AudioMicMute": "Mic mute",
-        "XF86AudioNext": "Next",
-        "XF86AudioPrev": "Prev",
-        "XF86AudioPlay": "Play",
-        "XF86AudioPause": "Pause",
-        "XF86MonBrightnessUp": "Bright +",
-        "XF86MonBrightnessDown": "Bright −"
-    })
-
-    function keyName(key: string): string {
-        // The fallback strips the XF86 prefix rather than printing it: an
-        // unmapped media key reads better as "AudioStop" than as the whole
-        // keysym, so a key nobody mapped still looks deliberate.
-        return root.keyNames[key] ?? (key.startsWith("XF86") ? key.slice(4) : key);
-    }
+    // [{ name, binds: [{ keys, text }, ...] }, ...], already named and ordered.
+    // See modules/cheatsheet/Keybinds.qml; this file decides where they go.
+    readonly property var groups: Keybinds.groups
 
     screen: modelData
     visible: CheatsheetState.isOpen
@@ -330,12 +288,6 @@ PanelWindow {
             if (!CheatsheetState.isOpen)
                 return;
 
-            // Re-read on every open: a config reload between two openings is
-            // exactly the case a cached list gets wrong. Only where the
-            // compositor can be asked at all -- otherwise the sheet says so
-            // instead, below, and the query would spawn a process to fail.
-            if (Compositor.can("bindsIntrospection"))
-                Compositor.refreshBinds();
             sheet.forceActiveFocus();
         }
     }
@@ -678,44 +630,5 @@ PanelWindow {
                 }
             }
         }
-    }
-
-    // WHERE THE LIST COMES FROM. Nothing here runs a command: each compositor
-    // backend produces the same shape -- keys already in chips, a category and
-    // a description -- from whatever source it has, a socket on one flavour and
-    // the config file on the other. This surface only groups them and draws.
-    //
-    // Categories are collected in ARRIVAL order, which is the order they are
-    // written in the config, and only then sorted into categoryOrder. That is
-    // what gives an unlisted category a stable place at the end rather than one
-    // that moves about as binds are added.
-    readonly property var groupedBinds: {
-        const byName = {};
-        const seen = [];
-
-        for (const bind of Compositor.binds) {
-            // Only what carries a description: a dedicated key prints its own
-            // function on the keycap, and a row saying the volume key changes
-            // the volume is one nobody would go looking for.
-            if (!bind.described)
-                continue;
-            if (!byName[bind.category]) {
-                byName[bind.category] = { name: bind.category, binds: [] };
-                seen.push(bind.category);
-            }
-            byName[bind.category].binds.push({
-                keys: bind.keys.map(k => root.keyName(k)),
-                text: bind.description
-            });
-        }
-
-        seen.sort((a, b) => {
-            const ia = root.categoryOrder.indexOf(a);
-            const ib = root.categoryOrder.indexOf(b);
-            return (ia < 0 ? root.categoryOrder.length + seen.indexOf(a) : ia)
-                 - (ib < 0 ? root.categoryOrder.length + seen.indexOf(b) : ib);
-        });
-
-        return seen.map(name => byName[name]);
     }
 }

@@ -225,62 +225,6 @@ SettingsPage {
     // screen. About eleven rows.
     readonly property int listCeiling: 340
 
-    // ---------------- Turning a bind into something readable ----------------
-    //
-    // COPIED FROM themes/genesis/cheatsheet/Cheatsheet.qml, not shared with it, and
-    // that is now two files that have to agree about what "SUPER" and "Esc"
-    // are. The right home is a singleton next to Theme and Icons -- the pair
-    // below plus the keyNames table -- and the second caller is what makes
-    // that worth doing. Lift them the next time either file is opened for
-    // something else; not done here because that is an edit to the cheatsheet
-    // and this page is the only thing being changed.
-
-    // The X11 modifier bits. Hyprland reports the mask raw; only these four
-    // are ever bound by hand, and the rest (caps, numlock) would be noise on
-    // a chip even when set.
-    function modifiers(mask: int): var {
-        const out = [];
-        if (mask & 64) out.push("SUPER");
-        if (mask & 8)  out.push("ALT");
-        if (mask & 4)  out.push("CTRL");
-        if (mask & 1)  out.push("SHIFT");
-        return out;
-    }
-
-    // Hyprland's key names are xkb keysyms and mouse codes. Left alone they
-    // read like config, not like the key under your finger.
-    readonly property var keyNames: ({
-        "RETURN": "Enter",
-        "SPACE": "Space",
-        "ESCAPE": "Esc",
-        "slash": "/",
-        "left": "←",
-        "right": "→",
-        "up": "↑",
-        "down": "↓",
-        "mouse_up": "Scroll ↑",
-        "mouse_down": "Scroll ↓",
-        "mouse:272": "LMB",
-        "mouse:273": "RMB",
-        "XF86AudioRaiseVolume": "Vol +",
-        "XF86AudioLowerVolume": "Vol −",
-        "XF86AudioMute": "Mute",
-        "XF86AudioMicMute": "Mic mute",
-        "XF86AudioNext": "Next",
-        "XF86AudioPrev": "Prev",
-        "XF86AudioPlay": "Play",
-        "XF86AudioPause": "Pause",
-        "XF86MonBrightnessUp": "Bright +",
-        "XF86MonBrightnessDown": "Bright −"
-    })
-
-    function keyName(key: string): string {
-        // The fallback strips the XF86 prefix rather than printing it: an
-        // unmapped media key reads better as "AudioStop" than as the whole
-        // keysym.
-        return root.keyNames[key] ?? (key.startsWith("XF86") ? key.slice(4) : key);
-    }
-
     // ---------------- What counts as the same keystroke ----------------
     //
     // THE WHOLE CONFLICT FEATURE IS THIS COMPARISON, so it is worth being
@@ -336,50 +280,10 @@ SettingsPage {
 
     // ---------------- The list ----------------
 
-    // The order categories are shown in, and the same order the cheatsheet
-    // uses -- both read the categories out of the descriptions in
-    // hyprland.lua, so a different order in each would be two answers to one
-    // question. A category not named here still appears, at the end, in the
-    // order hyprctl reported it.
-    readonly property var categoryOrder: [
-        "Apps", "Windows", "Workspaces", "Capture", "Look", "Media", "Shell"
-    ]
-
-    // One record per bind, in the order the compositor reported them. The two
-    // bindings under it are derived from this and from nothing else.
-    //
-    // WHERE THE LIST COMES FROM. No command is run here: each compositor backend
-    // produces the same shape from whatever source it has -- Hyprland's socket
-    // on one flavor, the config file on the other -- and this page turns it into
-    // rows. See compositor/CompositorBackend.qml.
-    //
     // EVERY bind, described or not, unlike the cheatsheet: this page answers
     // "what is this chord doing", so the media keys belong here even though they
     // would be noise on a sheet of chords worth memorising.
-    readonly property var entries: Compositor.binds.map(bind => ({
-        keys: bind.keys.map(k => root.keyName(k)),
-        category: bind.category,
-        text: bind.description,
-        described: bind.described,
-        submap: bind.submap,
-        nonConsuming: bind.nonConsuming,
-        release: bind.release,
-        // A KEY THAT IS MEANT TO COLLIDE, which is the opposite of what a row
-        // id usually is and why it is not called one: the conflict list below
-        // buckets by it, so two binds that answer the same keystroke have to
-        // land on the same string. It carried the entry's index until now,
-        // which made every bucket a bucket of one and left `conflicts`
-        // permanently empty. See the rule above for what is compared here.
-        //
-        // NUL as the separator, so a submap named after a chord cannot fake a
-        // match across the field boundary. The release flag rides inside the
-        // same string rather than being compared separately, because "the same
-        // keystroke" is ONE value: split it across two comparisons and the next
-        // field to join gets remembered in one of them and forgotten in the
-        // other.
-        chordId: `${bind.submap}\u0000${bind.release ? "up" : "down"}\u0000${bind.keys.join("+").toLowerCase()}`,
-        search: `${bind.keys.join(" ")} ${bind.category} ${bind.description}`.toLowerCase()
-    }))
+    readonly property var entries: Keybinds.entries
 
     // Lowercased once here rather than in the loop that uses it, which runs
     // over every bind on every keystroke typed into the field.
@@ -388,44 +292,13 @@ SettingsPage {
     readonly property int total: root.entries.length
     readonly property int shown: root.groups.reduce((n, group) => n + group.binds.length, 0)
 
-    // Where a category sits. `arrival` is a snapshot taken before the sort:
-    // reading the position of a name in the very array being sorted gives a
-    // different answer halfway through than at the start.
-    function rank(name: string, arrival: var): int {
-        // Always last, whatever else is on the page. It is the group you go
-        // to on purpose, and it is a third of the list.
-        if (name === "Undescribed")
-            return 1000;
-
-        const i = root.categoryOrder.indexOf(name);
-        return i < 0 ? root.categoryOrder.length + arrival.indexOf(name) : i;
-    }
-
     function groupGlyph(name: string): string {
-        return name === "Undescribed" ? Icons.unlabelled : Icons.category(name);
+        return name === Keybinds.undescribedCategory ? Icons.unlabelled : Icons.category(name);
     }
 
-    readonly property var groups: {
-        const byName = {};
-        const seen = [];
-
-        for (const entry of root.entries) {
-            if (root.query !== "" && entry.search.indexOf(root.query) < 0)
-                continue;
-
-            if (!byName[entry.category]) {
-                byName[entry.category] = { name: entry.category, binds: [] };
-                seen.push(entry.category);
-            }
-
-            byName[entry.category].binds.push(entry);
-        }
-
-        const arrival = seen.slice();
-        seen.sort((a, b) => root.rank(a, arrival) - root.rank(b, arrival));
-
-        return seen.map(name => byName[name]);
-    }
+    readonly property var groups: Keybinds.group(root.query === ""
+        ? root.entries
+        : root.entries.filter(entry => entry.search.indexOf(root.query) >= 0))
 
     // NOT FILTERED, on purpose: a conflict that the box you are typing in has
     // hidden is a conflict you were not told about. This is the one thing on
@@ -1019,6 +892,6 @@ SettingsPage {
     // false-to-true change that this handler sees.
     onVisibleChanged: {
         if (root.visible)
-            Compositor.refreshBinds();
+            Keybinds.refresh();
     }
 }
