@@ -1,9 +1,15 @@
 {
     "name": "theme-probe",
     "title": "Probe",
-    "interface": 1,
+    "interface": 2,
     "palette": {
         "source": "pinned",
         "scheme": "gruvbox-dark"
+    },
+    "actions": {
+        "launcher": {},
+        "powermenu": {},
+        "cheatsheet": {},
+        "wallpaper": {}
     }
 }

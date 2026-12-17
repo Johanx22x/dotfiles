@@ -335,6 +335,7 @@ CompositorBackend {
     // in step.
     function refreshBinds(): void {
         configFile.reload();
+        themeBindsFile.reload();
     }
 
     // "Mod+Shift+S" -> ["SUPER", "SHIFT", "S"]. Mod is what niri calls the
@@ -352,71 +353,89 @@ CompositorBackend {
         });
     }
 
+    // The two halves are kept apart because they are read apart, and either can
+    // arrive first.
+    property var configBinds: []
+    property var themeBinds: []
+    binds: root.configBinds.concat(root.themeBinds)
+
+    function parseBinds(text: string): var {
+        const out = [];
+
+        // EVERY bind line, titled or not, because the keybinds page lists
+        // the undescribed ones too. A line looks like one of:
+        //   Mod+Return hotkey-overlay-title="Apps: a terminal" { spawn ... }
+        //   XF86AudioMute allow-when-locked=true { spawn ... }
+        //
+        // Anchored to the start of a line and requiring the opening brace,
+        // so a chord written inside a comment cannot be mistaken for a
+        // binding -- and this file is full of chords inside comments.
+        //
+        // ONE HONEST GAP: this reads the config rather than the compositor,
+        // so it lists what the file says instead of what niri is holding.
+        // The two agree unless the file was edited and not reloaded, and
+        // since niri reloads on save that window is about as long as it
+        // takes to hit save. Hyprland's side asks the compositor directly
+        // and has no such gap.
+        const bindLine = /^[ \t]*([A-Za-z0-9_+]+)((?:[ \t]+[a-z-]+=(?:"[^"]*"|[^ \t{]+))*)[ \t]*\{/gm;
+        const titleIn = /hotkey-overlay-title="([^"]+)"/;
+
+        let m;
+        while ((m = bindLine.exec(text)) !== null) {
+            const chord = m[1];
+            // The chord always carries a modifier or is a named media key;
+            // a bare word followed by a brace is a config section, not a
+            // bind.
+            if (!chord.includes("+") && !chord.startsWith("XF86"))
+                continue;
+
+            const titleMatch = titleIn.exec(m[2] ?? "");
+            const title = titleMatch ? titleMatch[1] : "";
+            const described = title !== "";
+            const colon = title.indexOf(": ");
+
+            out.push({
+                keys: root.chordToKeys(chord),
+                category: !described ? "Undescribed"
+                    : colon < 0 ? "Other" : title.slice(0, colon),
+                description: !described ? ""
+                    : colon < 0 ? title : title.slice(colon + 2),
+                described: described,
+                // niri has no submaps, and every bind consumes its chord.
+                submap: "",
+                nonConsuming: false,
+                // And it cannot run anything on the way UP of a key, which
+                // is the same gap that leaves push-to-talk off this flavor
+                // -- see `pushToTalk` in the capability block above.
+                // Upstream niri-wm/niri#3621 is the pull request that would
+                // change this; until it lands there is nothing to read.
+                release: false
+            });
+        }
+        return out;
+    }
+
     property FileView configFile: FileView {
         // $NIRI_CONFIG wins where it is set, the way niri itself resolves it.
         path: (Quickshell.env("NIRI_CONFIG") ?? "")
             || `${Quickshell.env("HOME")}/.config/niri/config.kdl`
 
-        onLoaded: {
-            const out = [];
-
-            // EVERY bind line, titled or not, because the keybinds page lists
-            // the undescribed ones too. A line looks like one of:
-            //   Mod+Return hotkey-overlay-title="Apps: a terminal" { spawn ... }
-            //   XF86AudioMute allow-when-locked=true { spawn ... }
-            //
-            // Anchored to the start of a line and requiring the opening brace,
-            // so a chord written inside a comment cannot be mistaken for a
-            // binding -- and this file is full of chords inside comments.
-            //
-            // ONE HONEST GAP: this reads the config rather than the compositor,
-            // so it lists what the file says instead of what niri is holding.
-            // The two agree unless the file was edited and not reloaded, and
-            // since niri reloads on save that window is about as long as it
-            // takes to hit save. Hyprland's side asks the compositor directly
-            // and has no such gap.
-            const bindLine = /^[ \t]*([A-Za-z0-9_+]+)((?:[ \t]+[a-z-]+=(?:"[^"]*"|[^ \t{]+))*)[ \t]*\{/gm;
-            const titleIn = /hotkey-overlay-title="([^"]+)"/;
-
-            let m;
-            while ((m = bindLine.exec(text())) !== null) {
-                const chord = m[1];
-                // The chord always carries a modifier or is a named media key;
-                // a bare word followed by a brace is a config section, not a
-                // bind.
-                if (!chord.includes("+") && !chord.startsWith("XF86"))
-                    continue;
-
-                const titleMatch = titleIn.exec(m[2] ?? "");
-                const title = titleMatch ? titleMatch[1] : "";
-                const described = title !== "";
-                const colon = title.indexOf(": ");
-
-                out.push({
-                    keys: root.chordToKeys(chord),
-                    category: !described ? "Undescribed"
-                        : colon < 0 ? "Other" : title.slice(0, colon),
-                    description: !described ? ""
-                        : colon < 0 ? title : title.slice(colon + 2),
-                    described: described,
-                    // niri has no submaps, and every bind consumes its chord.
-                    submap: "",
-                    nonConsuming: false,
-                    // And it cannot run anything on the way UP of a key, which
-                    // is the same gap that leaves push-to-talk off this flavor
-                    // -- see `pushToTalk` in the capability block above.
-                    // Upstream niri-wm/niri#3621 is the pull request that would
-                    // change this; until it lands there is nothing to read.
-                    release: false
-                });
-            }
-            root.binds = out;
-        }
-
+        onLoaded: root.configBinds = root.parseBinds(text())
         onLoadFailed: error => {
             console.warn("niri: could not read the config to list binds:", error);
-            root.binds = [];
+            root.configBinds = [];
         }
+    }
+
+    // The current theme's shortcuts, which config.kdl only includes. Generated by
+    // `desktop-binds`, and watched because a theme change rewrites it.
+    property FileView themeBindsFile: FileView {
+        path: `${Quickshell.env("HOME")}/.config/niri/theme-binds.kdl`
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.themeBinds = root.parseBinds(text())
+        onLoadFailed: root.themeBinds = []
     }
 
     // ---- Actions ---------------------------------------------------------

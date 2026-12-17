@@ -138,7 +138,13 @@ Loader {
     // Where the file lives inside the theme directory.
     required property string file
 
-    readonly property string surfaceUrl: Themes.surface(root.file)
+    // The action this surface answers, where it answers one. A theme that does not
+    // list it in its manifest has no such file, and that is not an error: there is
+    // no shortcut for it either. Empty for a surface every theme has to draw.
+    property string action: ""
+
+    readonly property string surfaceUrl: root.action === "" || Themes.offers(root.action)
+        ? Themes.surface(root.file) : ""
 
     function build(): void {
         if (String(root.source) === root.surfaceUrl)
@@ -150,6 +156,11 @@ Loader {
         // the header.
         if (String(root.source) !== "")
             Surfaces.closeAll();
+
+        if (root.surfaceUrl === "") {
+            root.source = "";
+            return;
+        }
 
         root.setSource(root.surfaceUrl, {
             modelData: root.modelData

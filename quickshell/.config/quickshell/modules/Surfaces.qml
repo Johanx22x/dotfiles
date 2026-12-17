@@ -81,9 +81,7 @@ import Quickshell
 // QtQuick; every handler below does.
 import QtQuick
 import qs.modules.cheatsheet
-import qs.modules.island
 import qs.modules.launcher
-import qs.modules.notifications
 import qs.modules.powermenu
 import qs.modules.settings
 import qs.modules.wallpaper
@@ -148,32 +146,20 @@ Singleton {
     // the receiver is per bar and this is not: each Bar connects its own popout
     // to this and closes it.
     //
-    // IT IS NOT REDUNDANT WITH THE TWO DOORS called beside it in dismiss()
-    // below, and the difference is the tray. closeDashboard() and
-    // closeHistory() reach the two panels that have a singleton to be reached
-    // through; a tray menu and the peripheral-battery detail have no state
-    // outside the popout, no IpcHandler and no key, so nothing can name them.
-    // They can still be up when a sheet arrives, and then they are exactly as
-    // stuck as the panels were.
+    // NOT REDUNDANT WITH Panels.close() beside it in dismiss() below: a tray menu
+    // and the battery detail are in the popout without being panels, so nothing can
+    // name them, and they can still be up when a sheet arrives.
     signal dismissPopouts
 
     // Putting away everything the bars have hanging, whatever it is.
     //
-    // THE DOORS FIRST, THEN THE SURFACE, and the order says which is the
-    // mechanism. IslandState.dashboardScreen and NotificationState.historyScreen
-    // name the bar their panel is drawn on; clearing the string is what makes
-    // the panel go, and the popout closing is the consequence. Closing the
-    // window alone would work today -- Island.qml and NotificationButton.qml
-    // both clear their string when their popout stops showing their content --
-    // but it would leave the global fact being cleared by a side effect of one
-    // bar reacting, and a bar that is being torn down at that moment would leave
-    // the string set. A set string is worse than a stale window: the
-    // follow-the-focus rule retargets it on every pointer crossing and rebuilds
-    // the panel on each monitor in turn, behind a sheet the user believes closed
-    // everything. That is the bug those doors were added for.
+    // THE STRING FIRST, THEN THE WINDOW. Closing the window alone clears the string
+    // as a side effect, through PanelBinding, unless the bar is being torn down at
+    // that moment. A string left set is worse than a stale window: the panel is
+    // rebuilt on each monitor the pointer crosses, behind a sheet that was supposed
+    // to have closed everything.
     function dismiss(): void {
-        IslandState.closeDashboard();
-        NotificationState.closeHistory();
+        Panels.close();
         root.dismissPopouts();
     }
 

@@ -183,6 +183,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: tests/bind-parity.py
 
+      # A theme's shortcuts are generated from its manifest, so the check above
+      # never sees them. This one runs the generator for every theme.
+      - name: Every shortcut a theme asks for is answered by that theme
+        if: ${{ !cancelled() }}
+        run: tests/theme-actions.py
+
       # A setting nobody has touched has no file, so the script that owns it and
       # the shell that shows it each fall back to a default of their own. The
       # header of the test has what goes wrong when the two drift.

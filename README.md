@@ -835,6 +835,12 @@ again from what the machine looks like.
 `SUPER + /` opens the cheatsheet, which lists every binding that carries a
 description — including itself.
 
+The keys that open something the theme draws come from the theme: its
+`manifest.json` says what it offers, and `desktop-binds` writes the binds for
+Hyprland and niri when the theme changes. `desktop-binds list` shows them, and
+`desktop-binds set launcher Mod+R` moves one. A key already in use is never
+taken over.
+
 ## Credits
 
 The mouse cursors are [Bibata](https://github.com/ful1e5/Bibata_Cursor), in the

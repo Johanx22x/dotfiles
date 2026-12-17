@@ -50,7 +50,7 @@
 
 import QtQuick
 import qs
-import qs.modules.island
+import qs.modules
 import qs.modules.recorder
 
 Item {
@@ -306,7 +306,7 @@ Item {
                 // is not what anyone wants the clip to contain, and the island
                 // confirms the save on its own.
                 onClicked: {
-                    IslandState.closeDashboard();
+                    Panels.close();
                     ReplayState.save();
                 }
             }

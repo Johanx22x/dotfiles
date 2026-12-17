@@ -141,11 +141,9 @@ PanelWindow {
         anchors.rightMargin: Theme.barPadding
         anchors.verticalCenter: parent.verticalCenter
 
-        // toggleAt, not openAt: a second click on the widget that opened a
+        // A toggle, not an open: a second click on the widget that opened a
         // flyout closes it, which is what Windows does on every one of these.
-        // openAt was the bug -- the click re-opened what was already open and
-        // the flyout looked stuck.
-        onClicked: barPopout.toggleAt(clock.x + clock.width / 2, notificationCentre)
+        onClicked: Panels.toggleOn("notification-centre", root.modelData?.name ?? "")
     }
 
     TrayCorner {
@@ -162,7 +160,7 @@ PanelWindow {
         showNotifications: root.widget("notifications")
 
         onOverflowRequested: barPopout.toggleAt(corner.x + corner.width / 2, trayMenu)
-        onQuickSettingsRequested: barPopout.toggleAt(corner.x + corner.width / 2, quickSettings)
+        onQuickSettingsRequested: Panels.toggleOn("quick-settings", root.modelData?.name ?? "")
     }
 
     // ================= THE ONE POPOUT THE BAR OWNS =================
@@ -216,6 +214,22 @@ PanelWindow {
         id: notificationCentre
 
         NotificationCentre {}
+    }
+
+    // The two flyouts with an action in this theme's manifest, so the shortcut and
+    // the click on the taskbar open the same thing.
+    PanelBinding {
+        panel: "quick-settings"
+        popout: barPopout
+        content: quickSettings
+        anchorX: () => corner.x + corner.width / 2
+    }
+
+    PanelBinding {
+        panel: "notification-centre"
+        popout: barPopout
+        content: notificationCentre
+        anchorX: () => clock.visible ? clock.x + clock.width / 2 : root.width
     }
 
     Component {

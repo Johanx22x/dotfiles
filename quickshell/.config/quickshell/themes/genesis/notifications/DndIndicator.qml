@@ -49,6 +49,7 @@
 
 import QtQuick
 import qs
+import qs.modules
 import qs.modules.notifications
 
 Item {
@@ -234,7 +235,7 @@ Item {
                     // bell's panel now, so it comes out at the right end of
                     // the bar rather than under this badge -- one panel, one
                     // place, whichever door was used.
-                    NotificationState.openHistoryOn(root.barScreen?.name ?? "");
+                    Panels.openOn("notifications", root.barScreen?.name ?? "");
             }
         }
     }
