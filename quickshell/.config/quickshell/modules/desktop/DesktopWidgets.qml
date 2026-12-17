@@ -163,11 +163,13 @@ Singleton {
         return true;
     }
 
-    function resize(key: string, index: int, columns: int, rows: int): bool {
+    // To the next size the widget has, or to the one named.
+    function resize(key: string, index: int, columns: int, rows: int, wanted: string): bool {
         const layout = root.layoutOf(key);
         const widget = layout[index];
         const choices = root.describe(widget?.kind ?? "")?.sizes ?? [];
-        const size = choices[(choices.indexOf(widget?.size) + 1) % choices.length];
+        const size = wanted ? (choices.includes(wanted) ? wanted : "")
+            : choices[(choices.indexOf(widget?.size) + 1) % choices.length];
         if (!size || size === widget.size)
             return false;
         const spot = root.nearest(root.others(key, index, columns, rows), size,
