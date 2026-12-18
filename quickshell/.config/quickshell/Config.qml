@@ -233,6 +233,7 @@ Singleton {
 
     // Opacity and font: config/LookStore.qml
     readonly property real opacity: LookStore.opacity
+    readonly property real opacityDefault: LookStore.opacityDefault
     readonly property int fontSize: LookStore.fontSize
     readonly property string fontFamily: LookStore.fontFamily
 

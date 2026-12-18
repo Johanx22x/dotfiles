@@ -48,7 +48,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             visible: root.frosted
-            color: Qt.alpha(root.tint, root.density)
+            color: Qt.alpha(root.tint, Mac.glassAlpha(root.density))
         }
     }
 
