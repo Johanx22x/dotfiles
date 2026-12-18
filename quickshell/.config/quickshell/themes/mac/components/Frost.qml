@@ -30,28 +30,72 @@ Item {
     property bool thumbFailed: false
     onPathChanged: root.thumbFailed = false
 
-    Image {
-        id: picture
+    // The two pictures crossfade as the wallpaper does: the one being left
+    // stays underneath while the new one comes in over the recolour's time,
+    // which is the wallpaper fade's (Theme.recolorDuration). A swap in one frame
+    // made every pane flash under a picture that takes a second and a half.
+    readonly property url wanted: root.path === "" ? ""
+        : root.thumbFailed ? Config.wallpaperFullUrl(root.path) : Config.wallpaperThumbUrl(root.path)
+    onWantedChanged: {
+        if (picture.status === Image.Ready)
+            previous.source = picture.source;
+        picture.opacity = 0;
+        picture.source = root.wanted;
+    }
+
+    Item {
+        id: pictures
 
         width: Math.ceil(root.width / root.division)
         height: Math.ceil(root.height / root.division)
-        source: root.path === "" ? ""
-            : root.thumbFailed ? Config.wallpaperFullUrl(root.path) : Config.wallpaperThumbUrl(root.path)
-        sourceSize.width: 960
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
         visible: false
         layer.enabled: true
-        onStatusChanged: if (picture.status === Image.Error && !root.thumbFailed)
-            root.thumbFailed = true
+
+        Image {
+            id: previous
+
+            anchors.fill: parent
+            sourceSize.width: 960
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: previous.source.toString() !== "" && picture.opacity < 1
+        }
+
+        Image {
+            id: picture
+
+            anchors.fill: parent
+            sourceSize.width: 960
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            opacity: 0
+            Component.onCompleted: picture.source = root.wanted
+            onStatusChanged: {
+                if (picture.status === Image.Error && !root.thumbFailed)
+                    root.thumbFailed = true;
+                else if (picture.status === Image.Ready)
+                    reveal.restart();
+            }
+
+            NumberAnimation on opacity {
+                id: reveal
+
+                running: false
+                to: 1
+                // Straight in the first time: there is nothing to fade from.
+                duration: previous.source.toString() === "" ? 0 : Theme.recolorDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.recolorCurve
+            }
+        }
     }
 
     MultiEffect {
-        width: picture.width
-        height: picture.height
+        width: pictures.width
+        height: pictures.height
         scale: root.division
         transformOrigin: Item.TopLeft
-        source: picture
+        source: pictures
         autoPaddingEnabled: false
         blurEnabled: true
         blurMax: 16
@@ -59,6 +103,6 @@ Item {
         saturation: 0.25
         layer.enabled: true
         layer.smooth: true
-        visible: picture.status === Image.Ready
+        visible: picture.status === Image.Ready || previous.status === Image.Ready
     }
 }

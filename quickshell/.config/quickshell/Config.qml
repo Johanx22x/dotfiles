@@ -212,6 +212,7 @@ Singleton {
     })
 
     readonly property string stateDir: Paths.stateDir
+    readonly property string cacheDir: Paths.cacheDir
 
     // ---------------- Settings that have a store of their own ----------------
     //
