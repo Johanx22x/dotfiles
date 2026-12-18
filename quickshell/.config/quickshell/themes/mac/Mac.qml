@@ -111,7 +111,8 @@ Singleton {
         bell: "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20h4",
         lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
         go: "M5 12h14M13 6l6 6-6 6",
-        clipboard: "M8 4h8v3H8zM6 5H5v16h14V5h-1"
+        clipboard: "M8 4h8v3H8zM6 5H5v16h14V5h-1",
+        branch: "M6 3v12M18 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M6 15a3 3 0 1 1 0 6a3 3 0 1 1 0-6M18 9a9 9 0 0 1-9 9"
     })
 
     // The symbol of a battery entry, by the glyph the core picked for it.
