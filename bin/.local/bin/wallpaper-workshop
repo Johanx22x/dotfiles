@@ -10,7 +10,8 @@
         --page N                                 default 1
         --json                                   one JSON object, for the shell
     wallpaper-workshop login [USER]              log steamcmd in, once
-    wallpaper-workshop get ID [--set] [--json]   download it into the collection
+    wallpaper-workshop get ID [--set [--output NAME]] [--json]
+                                                download it into the collection
     wallpaper-workshop list [--json]             what has been downloaded
     wallpaper-workshop remove ID                 delete it again
 
@@ -518,7 +519,8 @@ def cmd_get(args):
     subprocess.run(["wallpaper-switch", "thumbs"], stdout=subprocess.DEVNULL)
     status = 0
     if args.set:
-        status = subprocess.run(["wallpaper-switch", "set", str(link)],
+        where = ["--output", args.output] if args.output else []
+        status = subprocess.run(["wallpaper-switch", "set", str(link), *where],
                                 stdout=subprocess.DEVNULL if args.json else None).returncode
     report.emit("done", path=str(link))
     sys.exit(status)
@@ -594,6 +596,7 @@ def main():
     g = sub.add_parser("get", help="download an item into the collection")
     g.add_argument("id")
     g.add_argument("--set", action="store_true", help="and make it the wallpaper")
+    g.add_argument("--output", default="", help="with --set: on that monitor only")
     g.add_argument("--json", action="store_true", help="report as JSON lines, for the shell")
     g.set_defaults(func=cmd_get)
 

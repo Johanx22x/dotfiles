@@ -19,8 +19,11 @@ Item {
     property real strength: 0.9
     readonly property int division: 6
     // By path and not through the library's list: the wallpaper on screen may be
-    // one that is not in the folder the picker shows.
-    readonly property string path: WallpaperLibrary.currentPath
+    // one that is not in the folder the picker shows. Each monitor's own, by
+    // its connector name; the primary's when none is given.
+    property string screenName: ""
+    readonly property string path: root.screenName === ""
+        ? WallpaperLibrary.currentPath : WallpaperLibrary.pathFor(root.screenName)
 
     // The thumbnail serves a still picture and a live wallpaper alike. It may
     // not have been made yet, and then the picture itself does.

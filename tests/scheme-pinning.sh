@@ -347,11 +347,13 @@ printf '%s\n' "$sandbox/wallpaper.png" > "$XDG_CACHE_HOME/wallpaper-palette-sour
 
 # AND THE SCRIPT THAT MUST NOT RUN. Changing the scheme is not changing the
 # wallpaper, so anything that reaches this has gone back to redrawing one. Bar
-# `thumbs`, which the shell runs at startup and which draws nothing.
+# `thumbs` and `primary NAME`, which the shell runs at startup and which draw
+# nothing: one makes thumbnails, the other records which monitor the colours
+# come from.
 redraws="$sandbox/wallpaper-switch-was-called"
 cat > "$SANDBOX_BIN/wallpaper-switch" <<EOF
 #!/usr/bin/env bash
-[[ "\$*" == thumbs ]] || printf '%s\n' "\$*" >> "$redraws"
+[[ "\$*" == thumbs || "\$1" == primary ]] || printf '%s\n' "\$*" >> "$redraws"
 EOF
 chmod +x "$SANDBOX_BIN/wallpaper-switch"
 

@@ -16,6 +16,11 @@
 #   wallpaper-switch dir PATH use a different folder from now on
 #   wallpaper-switch thumbs   pre-build the thumbnail of every wallpaper, plus
 #                             the still frame and preview clip of every video
+#   wallpaper-switch primary  print the monitor the colours come from
+#   wallpaper-switch primary NAME
+#                             take the colours from that one from now on
+#
+#   --output NAME             with next, prev, random or set: that monitor only
 #
 # The collection lives in ~/Pictures/wallpapers unless told otherwise. WHERE
 # THAT IS TOLD is a state file, ~/.local/state/wallpaper-dir, and not this
@@ -58,6 +63,35 @@ STATE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-current"
 # The image the palette is built from: the wallpaper, or a video's still frame.
 # desktop-colours is the reader.
 PALETTE_SOURCE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-palette-source"
+
+# ---- One wallpaper per monitor ----
+# `--output NAME` points next, prev, random and set at one monitor and leaves
+# the others alone. Without it they cover every monitor, as they always did,
+# except `random`, which gives each monitor a different picture.
+#
+# THE PRIMARY MONITOR IS THE ONE THE COLOURS COME FROM, and its wallpaper is
+# what STATE_FILE holds, so everything that reads "the wallpaper" -- the
+# palette, desktop-colours, the shell's glass -- goes on reading one path.
+# Changing another monitor recolours nothing. Which monitor that is: the one in
+# PRIMARY_STATE, if it is connected, else the largest. `wallpaper-switch
+# primary NAME` writes it.
+#
+# OUTPUTS_FILE says what every monitor shows, for the shell's carousel:
+#   {"primary": "DP-3", "outputs": {"DP-3": "/a.png", "HDMI-A-1": "/b.mp4"}}
+# A monitor missing from it shows STATE_FILE's wallpaper.
+OUTPUTS_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-outputs.json"
+PRIMARY_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper-primary"
+
+OUTPUT=""
+ARGS=()
+while (( $# )); do
+    case "$1" in
+        -o|--output) OUTPUT="${2:-}"; shift 2 || shift ;;
+        --output=*)  OUTPUT="${1#--output=}"; shift ;;
+        *)           ARGS+=("$1"); shift ;;
+    esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
 MODE="${1:-next}"
 
 # ---- Transition ----
@@ -566,10 +600,14 @@ sweep_dirs() {
 #   video_available ENGINE   can it be used at all
 #   video_layer ENGINE       the namespace of its layer surface
 #   video_pids               the processes playing right now, on one line
-#   video_start ENGINE FILE  put FILE on every output, without waiting for it
+#   video_start ENGINE FILE [OUTPUT]
+#                            put FILE on every output, or on OUTPUT alone,
+#                            without waiting for it
 #   video_handover FILE      have the running player fade to FILE, if it can
-#   video_capture OUT        write the frame on screen to OUT
-#   video_stop               end it, and return once its memory is back
+#   video_capture OUT [PID]  write the frame on screen to OUT
+#   video_stop [PID...]      end every player but these, and return once its
+#                            memory is back
+#   player_output PID        the monitor a player draws on: an output, or *
 #
 # The namespace is how the compositor is asked whether the video is drawing.
 # niri's config.kdl matches the same names to keep the wallpaper in the
@@ -645,7 +683,7 @@ video_pids() {
 # is reached through /proc/PID/fd/0 -- so it is gone before playback starts and
 # cannot be left behind or shared by two players during a handover.
 video_start() {
-    local engine="$1" file="$2" output="$MPVPAPER_OUTPUT" fifo
+    local engine="$1" file="$2" output="${3:-$MPVPAPER_OUTPUT}" fifo
 
     if [[ "$engine" == "skwd" ]]; then
         [[ "$output" == "ALL" ]] && output="*"
@@ -659,8 +697,69 @@ video_start() {
         return
     fi
 
+    # One socket per monitor, so each can be asked for its own frame.
     # shellcheck disable=SC2086  # both are lists of flags, deliberately split
-    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "$MPV_OPTIONS" "$output" "$file"
+    spawn_daemon mpvpaper $MPVPAPER_FLAGS -o "${MPV_OPTIONS//"$IPC_SOCKET"/"$(mpv_socket "$output")"}" \
+        "$output" "$file"
+}
+
+# Where the mpvpaper on $1 listens.
+mpv_socket() {
+    case "$1" in
+        ALL|"*") printf '%s\n' "$IPC_SOCKET" ;;
+        *)       printf '%s\n' "${IPC_SOCKET%.sock}-$1.sock" ;;
+    esac
+}
+
+# A player's own command line says where it draws: skwd-wall-vk OUTPUT FILE
+# --flags..., and mpvpaper [flags] OUTPUT FILE. Both spellings of "every
+# monitor" come back as *.
+player_argv() {
+    local -n argv_out="$2"
+    # shellcheck disable=SC2034  # a nameref: the caller's array is the result
+    mapfile -d '' -t argv_out < "/proc/$1/cmdline" 2>/dev/null
+}
+
+player_output() {
+    local -a argv=() out
+    player_argv "$1" argv
+    (( ${#argv[@]} >= 3 )) || return 1
+    case "${argv[0]##*/}" in
+        skwd-wall-vk) out="${argv[1]}" ;;
+        *)            out="${argv[-2]}" ;;
+    esac
+    [[ "$out" == "ALL" ]] && out="*"
+    printf '%s\n' "$out"
+}
+
+# Is player $1 playing $2? skwd changes video without changing its command
+# line, so it is asked through the files it has open.
+player_plays() {
+    local -a argv=()
+    player_argv "$1" argv
+    (( ${#argv[@]} >= 3 )) || return 1
+    case "${argv[0]##*/}" in
+        skwd-wall-vk) skwd_plays_only "$1" "$2" ;;
+        *)            [[ "${argv[-1]}" == "$2" ]] ;;
+    esac
+}
+
+# The players drawing on monitor $1 and nowhere else, one pid a line.
+players_on() {
+    local pid
+    for pid in $(video_pids); do
+        [[ "$(player_output "$pid")" == "$1" ]] && printf '%s\n' "$pid"
+    done
+}
+
+# The player covering monitor $1: its own, or one on every monitor.
+player_covering() {
+    local pid out
+    for pid in $(video_pids); do
+        out="$(player_output "$pid")"
+        [[ "$out" == "$1" || "$out" == "*" ]] && { printf '%s\n' "$pid"; return 0; }
+    done
+    return 1
 }
 
 # The running skwd, if there is exactly one.
@@ -753,19 +852,22 @@ SKWD_COLOUR_FIX+=",scale=in_color_matrix=bt709:in_range=tv,format=rgb24"
 # no socket because mpvpaper was started without the option, no python, mpv not
 # answering -- is a plain non-zero return, and the caller falls back.
 video_capture() {
-    local out="$1" pid
-    pid="$(skwd_pid)"
-    if [[ -n "$pid" ]]; then
+    local out="$1" pid="${2:-}" socket="$IPC_SOCKET"
+    local -a argv=()
+    [[ -n "$pid" ]] || pid="$(skwd_pid)"
+    [[ -n "$pid" ]] && player_argv "$pid" argv
+    if [[ "${argv[0]:-}" == *skwd-wall-vk ]]; then
         rm -f "$out"
         skwd_capture "$pid" "$out" && [[ -s "$out" ]]
         return
     fi
+    [[ -n "$pid" && -n "${argv[0]:-}" ]] && socket="$(mpv_socket "$(player_output "$pid")")"
 
-    [[ -S "$IPC_SOCKET" ]] || return 1
+    [[ -S "$socket" ]] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
     rm -f "$out"
 
-    python3 - "$IPC_SOCKET" "$out" <<'PY' >/dev/null 2>&1 || return 1
+    python3 - "$socket" "$out" <<'PY' >/dev/null 2>&1 || return 1
 import json, socket, sys
 
 sock_path, out = sys.argv[1], sys.argv[2]
@@ -815,9 +917,11 @@ PY
 # a surface torn down under the compositor is the noisier failure. SIGKILL after
 # two seconds, because by then nothing about it is going to be tidy anyway.
 video_stop() {
-    local pids left pid waited=0 _
+    local pids="" left pid waited=0 _ keep=" $* "
 
-    pids="$(video_pids)"
+    for pid in $(video_pids); do
+        [[ "$keep" == *" $pid "* ]] || pids+="$pid "
+    done
     [[ -n "${pids// /}" ]] || return 0
 
     # shellcheck disable=SC2086  # a pid list, deliberately split
@@ -841,6 +945,97 @@ video_stop() {
 
     warn "video player ${pids% } would not stop"
     return 1
+}
+
+# ---------------------------------------------------------------
+# The monitors
+# ---------------------------------------------------------------
+# Under systemd --user these variables may be missing. Without them
+# neither awww nor hyprctl can find the compositor.
+environment_find() {
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+    if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+        WAYLAND_DISPLAY="$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-[0-9]*' \
+            -printf '%f\n' 2>/dev/null | sort | head -1)"
+        export WAYLAND_DISPLAY
+    fi
+
+    if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -d "$XDG_RUNTIME_DIR/hypr" ]]; then
+        # shellcheck disable=SC2012  # names Hyprland makes, newest first
+        HYPRLAND_INSTANCE_SIGNATURE="$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1)"
+        export HYPRLAND_INSTANCE_SIGNATURE
+    fi
+
+    # The same recovery for the other flavor. niri publishes $NIRI_SOCKET, and a
+    # systemd --user unit does not inherit it any more than it inherits Hyprland's
+    # signature.
+    if [[ -z "${NIRI_SOCKET:-}" ]]; then
+        NIRI_SOCKET="$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'niri.*.sock' 2>/dev/null | head -1)"
+        [[ -n "$NIRI_SOCKET" ]] && export NIRI_SOCKET
+    fi
+    return 0
+}
+
+# The monitors connected now, one name a line. awww's own list is the answer
+# under a compositor neither of the others is.
+outputs_list() {
+    if compositor is niri 2>/dev/null; then
+        niri msg -j outputs 2>/dev/null | jq -r '.[] | select(.logical) | .name' 2>/dev/null
+    elif compositor is hyprland 2>/dev/null; then
+        hyprctl monitors -j 2>/dev/null | jq -r '.[].name' 2>/dev/null
+    else
+        awww query 2>/dev/null | sed -n 's/^[^:]*: \([^:]*\):.*/\1/p'
+    fi | sort -u
+}
+
+# "NAME WIDTH HEIGHT" for each monitor, as it is laid out.
+outputs_sizes() {
+    if compositor is niri 2>/dev/null; then
+        niri msg -j outputs 2>/dev/null \
+            | jq -r '.[] | select(.logical) | "\(.name) \(.logical.width) \(.logical.height)"' 2>/dev/null
+    elif compositor is hyprland 2>/dev/null; then
+        hyprctl monitors -j 2>/dev/null | jq -r '.[] | "\(.name) \(.width) \(.height)"' 2>/dev/null
+    else
+        awww query 2>/dev/null | sed -n 's/^[^:]*: \([^:]*\): \([0-9]*\)x\([0-9]*\).*/\1 \2 \3/p'
+    fi
+}
+
+# The monitor the colours come from. The rule is the shell's own for its main
+# monitor (Screens.qml): the recorded one if it is connected, else the largest
+# landscape monitor, else the largest. The shell records its choice here.
+primary_output() {
+    local wanted="" name w h best="" area=0 flat=0 best_flat="" best_any=""
+    [[ -r "$PRIMARY_STATE" ]] && wanted="$(<"$PRIMARY_STATE")"
+    while read -r name w h; do
+        [[ -n "$name" ]] || continue
+        [[ "$name" == "$wanted" ]] && { printf '%s\n' "$name"; return 0; }
+        if (( w >= h && w * h > flat )); then flat=$(( w * h )); best_flat="$name"; fi
+        if (( w * h > area )); then area=$(( w * h )); best_any="$name"; fi
+    done < <(outputs_sizes)
+    best="${best_flat:-$best_any}"
+    [[ -n "$best" ]] && printf '%s\n' "$best"
+}
+
+# WANT[monitor] = the wallpaper it shows, from OUTPUTS_FILE.
+declare -A WANT=()
+outputs_load() {
+    local name path
+    [[ -r "$OUTPUTS_FILE" ]] || return 0
+    while IFS=$'\t' read -r name path; do
+        [[ -n "$name" ]] && WANT["$name"]="$path"
+    done < <(jq -r '.outputs // {} | to_entries[] | "\(.key)\t\(.value)"' "$OUTPUTS_FILE" 2>/dev/null)
+}
+
+outputs_save() {
+    local name
+    # No monitors answered: nothing is known, so nothing is overwritten.
+    (( ${#OUTPUTS[@]} )) || return 0
+    for name in "${!WANT[@]}"; do printf '%s\t%s\n' "$name" "${WANT[$name]}"; done \
+        | jq -R -s --arg primary "$PRIMARY" \
+            '{primary: $primary,
+              outputs: (split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add // {})}' \
+        | state_write "$OUTPUTS_FILE" || warn "could not record what each monitor shows"
 }
 
 # ---------------------------------------------------------------
@@ -868,6 +1063,22 @@ if [[ "$MODE" == "engine" ]]; then
             ;;
         *) die "unknown engine '$2' (use skwd|mpvpaper)" ;;
     esac
+    exit
+fi
+
+# ---------------------------------------------------------------
+# primary -- which monitor the colours come from
+# ---------------------------------------------------------------
+# Written by the shell whenever its main monitor changes, so both sides agree
+# on which one that is. Recolouring to the new one waits for the next change of
+# wallpaper: it is a setting, not an order to repaint.
+if [[ "$MODE" == "primary" ]]; then
+    if [[ -n "${2:-}" ]]; then
+        printf '%s\n' "$2" | state_write "$PRIMARY_STATE" || die "could not record the primary monitor"
+    else
+        environment_find
+        primary_output
+    fi
     exit
 fi
 
@@ -1030,29 +1241,66 @@ fi
 CURRENT=""
 [[ -r "$STATE_FILE" ]] && CURRENT="$(<"$STATE_FILE")"
 
-# Index of the current one within the collection (-1 if not there)
+environment_find
+mapfile -t OUTPUTS < <(outputs_list)
+PRIMARY="$(primary_output)"
+outputs_load
+declare -A BEFORE=()
+for o in "${!WANT[@]}"; do BEFORE["$o"]="${WANT[$o]}"; done
+
+if [[ -n "$OUTPUT" && ${#OUTPUTS[@]} -gt 0 && " ${OUTPUTS[*]} " != *" $OUTPUT "* ]]; then
+    die "no monitor called $OUTPUT (connected: ${OUTPUTS[*]})"
+fi
+
+# What monitor $1 shows: its own wallpaper, or the primary's.
+shows() {
+    printf '%s\n' "${WANT[$1]:-$CURRENT}"
+}
+
+# The wallpaper the step starts from: the monitor's when one was named.
+BASE="$CURRENT"
+[[ -n "$OUTPUT" ]] && BASE="$(shows "$OUTPUT")"
+
+# Index of it within the collection (-1 if not there)
 INDEX=-1
 for i in "${!WALLPAPERS[@]}"; do
-    [[ "${WALLPAPERS[$i]}" == "$CURRENT" ]] && { INDEX=$i; break; }
+    [[ "${WALLPAPERS[$i]}" == "$BASE" ]] && { INDEX=$i; break; }
 done
+
+# A random wallpaper other than $1 and than any in TAKEN, a list a line, while
+# there are enough of them to go round. Lines and not words: paths have spaces.
+TAKEN=""
+random_other() {
+    local pick tries=0
+    (( TOTAL == 1 )) && { printf '%s\n' "${WALLPAPERS[0]}"; return; }
+    while :; do
+        pick="${WALLPAPERS[$(( RANDOM % TOTAL ))]}"
+        [[ "$pick" != "$1" ]] && ! grep -qxF -- "$pick" <<<"$TAKEN" && break
+        # More monitors than wallpapers: only the monitor's own must differ.
+        (( ++tries > 50 )) && [[ "$pick" != "$1" ]] && break
+    done
+    printf '%s\n' "$pick"
+}
 
 # ---------------------------------------------------------------
 # 2. Pick the next one
 # ---------------------------------------------------------------
+# TARGET is the wallpaper for every monitor, or for OUTPUT alone. `random`
+# across several monitors leaves it empty and fills WANT itself.
 TOTAL=${#WALLPAPERS[@]}
+TARGET=""
 case "$MODE" in
     next)   TARGET="${WALLPAPERS[$(( (INDEX + 1) % TOTAL ))]}" ;;
     prev)   TARGET="${WALLPAPERS[$(( (INDEX - 1 + TOTAL) % TOTAL ))]}" ;;
     random)
-        if (( TOTAL == 1 )); then
-            TARGET="${WALLPAPERS[0]}"
+        if [[ -n "$OUTPUT" ]] || (( ${#OUTPUTS[@]} < 2 )); then
+            TARGET="$(random_other "$BASE")"
         else
-            # Repeat until we get one different from the current
-            while :; do
-                PICK=$(( RANDOM % TOTAL ))
-                [[ "${WALLPAPERS[$PICK]}" != "$CURRENT" ]] && break
+            # A different picture on each monitor, none of them the one it had.
+            for o in "${OUTPUTS[@]}"; do
+                WANT["$o"]="$(random_other "$(shows "$o")")"
+                TAKEN+="${WANT[$o]}"$'\n'
             done
-            TARGET="${WALLPAPERS[$PICK]}"
         fi
         ;;
     set)
@@ -1062,46 +1310,54 @@ case "$MODE" in
         ;;
     reapply)
         [[ -f "$CURRENT" ]] || die "no current wallpaper to reapply"
-        TARGET="$CURRENT"
         ;;
     repair)
         # Asked for whenever the monitors change, so having nothing to do is the
         # usual case and not an error. mpvpaper looks after itself.
-        [[ -f "$CURRENT" && -n "$(skwd_pid)" ]] || exit 0
-        TARGET="$CURRENT"
+        # A monitor coming back that wants a video counts too: nothing plays
+        # there to notice it went.
+        [[ -f "$CURRENT" ]] || exit 0
+        if [[ -z "$(video_pids | tr -d ' ')" ]]; then
+            WANTED=""
+            for o in "${OUTPUTS[@]}"; do is_video "$(shows "$o")" && WANTED=1; done
+            [[ -n "$WANTED" ]] || exit 0
+        fi
         ;;
     still)
         [[ -f "$CURRENT" ]] || die "no current wallpaper to freeze"
-        TARGET="$CURRENT"
         ;;
-    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|playing|repair|engine|dir|thumbs)" ;;
+    *) die "unknown mode '$MODE' (use next|prev|random|set|reapply|still|playing|repair|engine|dir|thumbs|primary)" ;;
 esac
+
+if [[ -n "$TARGET" && -n "$OUTPUT" ]]; then
+    WANT["$OUTPUT"]="$TARGET"
+elif [[ -n "$TARGET" ]]; then
+    # Every monitor, so none keeps a wallpaper of its own -- including one that
+    # is unplugged right now and would bring its old picture back.
+    WANT=()
+    for o in "${OUTPUTS[@]}"; do WANT["$o"]="$TARGET"; done
+fi
+
+# THE SAME PICTURE EVERYWHERE IS THE OLD PATH, untouched: one player on every
+# monitor, awww on all of them, and the fades between stills and videos. Only
+# when the monitors differ does the per-monitor path below take over.
+SPLIT=""
+declare -A SEEN=()
+for o in "${OUTPUTS[@]}"; do SEEN["$(shows "$o")"]=1; done
+(( ${#SEEN[@]} > 1 )) && SPLIT=1
+# A monitor that is not connected keeps its entry unless a choice for every
+# monitor was just made: niri drops and re-adds one at almost every boot, and
+# the `reapply` at login must not forget what that one shows.
+if [[ -z "$SPLIT" ]]; then
+    (( ${#OUTPUTS[@]} )) && [[ -z "$TARGET" ]] && TARGET="$(shows "${OUTPUTS[0]}")"
+    [[ -n "$TARGET" ]] || TARGET="$CURRENT"
+    for o in "${OUTPUTS[@]}"; do WANT["$o"]="$TARGET"; done
+fi
 
 # ---------------------------------------------------------------
 # 3. Graphical environment
 # ---------------------------------------------------------------
-# Under systemd --user these variables may be missing. Without them
-# neither awww nor hyprctl can find the compositor.
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-
-if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
-    WAYLAND_DISPLAY="$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-[0-9]*' \
-        -printf '%f\n' 2>/dev/null | sort | head -1)"
-    export WAYLAND_DISPLAY
-fi
-
-if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -d "$XDG_RUNTIME_DIR/hypr" ]]; then
-    HYPRLAND_INSTANCE_SIGNATURE="$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1)"
-    export HYPRLAND_INSTANCE_SIGNATURE
-fi
-
-# The same recovery for the other flavor. niri publishes $NIRI_SOCKET, and a
-# systemd --user unit does not inherit it any more than it inherits Hyprland's
-# signature.
-if [[ -z "${NIRI_SOCKET:-}" ]]; then
-    NIRI_SOCKET="$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'niri.*.sock' 2>/dev/null | head -1)"
-    [[ -n "$NIRI_SOCKET" ]] && export NIRI_SOCKET
-fi
+environment_find
 
 # ---------------------------------------------------------------
 # 4. Set the wallpaper
@@ -1445,6 +1701,153 @@ apply_video() {
     return 0
 }
 
+# ---- A different wallpaper on each monitor ----
+# One player per monitor that shows a video, and awww per monitor for the
+# stills, under all of them. Brought into line with WANT whatever was up
+# before, so the same function sets, reapplies and repairs: a monitor already
+# showing what it should is left alone.
+#
+# The order is the one at the top of this section, per monitor: every new video
+# is drawing before anything is stopped, and a monitor going to a still is
+# handed the frame on screen first, so it fades from the picture it had.
+#
+# Leaving one player on every monitor costs its video a restart on the monitor
+# that keeps it, once, on the way in.
+
+# How many surfaces under namespace $1 are on monitor $2.
+layer_count_on() {
+    if compositor is niri 2>/dev/null; then
+        niri msg -j layers 2>/dev/null \
+            | jq --arg ns "$1" --arg o "$2" \
+                '[.[] | select(.namespace == $ns and .output == $o)] | length' 2>/dev/null \
+            || echo 0
+    elif compositor is hyprland 2>/dev/null; then
+        hyprctl layers 2>/dev/null | awk -v ns="$1" -v o="$2" '
+            /^Monitor / { m = $2; sub(/:$/, "", m); next }
+            m == o && index($0, "namespace: " ns ",") { c++ }
+            END { print c + 0 }'
+    else
+        players_on "$2" | wc -l
+    fi
+}
+
+layer_count_on_above() {
+    [[ "$(layer_count_on "$1" "$2")" -gt "$3" ]]
+}
+
+awww_shows_on() {
+    local line
+    line="$(awww query 2>/dev/null | grep -F -- ": $1: ")" || return 1
+    [[ "$line" == *"$2"* ]]
+}
+
+# Put $2 on monitor $1, with the configured fade or, given "cut", at once.
+awww_img_on() {
+    if [[ "${3:-fade}" == "cut" ]]; then
+        awww img -o "$1" "$2" --transition-type none >/dev/null 2>&1
+    else
+        awww img -o "$1" "$2" \
+            --transition-type "$TRANSITION_TYPE" \
+            --transition-duration "$TRANSITION_DURATION" \
+            --transition-bezier "$TRANSITION_BEZIER" \
+            --transition-fps 165 >/dev/null 2>&1
+    fi
+}
+
+seam_on() {
+    printf '%s\n' "${SEAM_FRAME%.png}-$1.png"
+}
+
+apply_split() {
+    local engine layer o want pid seam before old new kept="" covering
+    local -a stills=()
+    engine="$(video_engine)"
+    layer="$(video_layer "$engine")"
+    awww_start
+
+    for o in "${OUTPUTS[@]}"; do
+        want="$(shows "$o")"
+        if ! is_video "$want"; then
+            stills+=("$o")
+            continue
+        fi
+        video_available "$engine" || die "$layer is not installed (yay -S mpvpaper)"
+
+        pid="$(players_on "$o" | head -1)"
+        # Already right, and drawing.
+        if [[ -n "$pid" ]] && player_plays "$pid" "$want" &&
+           (( $(layer_count_on "$(player_layer "$pid")" "$o") > 0 )); then
+            kept+="$pid "
+            continue
+        fi
+        # skwd fades to the next video itself.
+        if [[ -n "$pid" && "$(player_layer "$pid")" == "skwd-wall-vk" ]] &&
+           (( $(layer_count_on skwd-wall-vk "$o") > 0 )) &&
+           skwd_send "$pid" "$(jq -cn --arg to "$want" --arg seconds "$TRANSITION_DURATION" \
+               '{to: $to, shader: "fade", duration_ms: ($seconds | tonumber * 1000 | round)}')" &&
+           wait_until 100 0.05 skwd_plays_only "$pid" "$want"; then
+            kept+="$pid "
+            continue
+        fi
+
+        # From a still, fade to the opening frame and let the video start over it.
+        if ! player_covering "$o" >/dev/null; then
+            seam="$(seam_on "$o")"
+            opening_frame "$want" "$seam" && awww_img_on "$o" "$seam" && sleep "$TRANSITION_DURATION"
+        fi
+
+        old=" $(players_on "$o" | tr '\n' ' ') "
+        before="$(layer_count_on "$layer" "$o")"
+        if video_start "$engine" "$want" "$o" &&
+           wait_until 80 0.05 layer_count_on_above "$layer" "$o" "$before"; then
+            for new in $(players_on "$o"); do
+                [[ "$old" == *" $new "* ]] || kept+="$new "
+            done
+            continue
+        fi
+
+        # It never drew: that one goes, and the monitor keeps what it had.
+        for new in $(players_on "$o"); do
+            [[ "$old" == *" $new "* ]] || kill "$new" 2>/dev/null
+        done
+        warn "$(basename "$want") did not draw on $o; it keeps the wallpaper it had"
+        covering="$(player_covering "$o")" && kept+="$covering "
+        if [[ -n "${BEFORE[$o]:-}" ]]; then WANT["$o"]="${BEFORE[$o]}"; else unset 'WANT[$o]'; fi
+    done
+
+    # A still going where a video was starts from that video's frame.
+    for o in ${stills[@]+"${stills[@]}"}; do
+        pid="$(player_covering "$o")" || continue
+        [[ " $kept " == *" $pid "* ]] && continue
+        seam="$(seam_on "$o")"
+        video_capture "$seam" "$pid" && awww_img_on "$o" "$seam" cut
+    done
+
+    # shellcheck disable=SC2086  # a pid list, deliberately split
+    video_stop $kept
+
+    for o in ${stills[@]+"${stills[@]}"}; do
+        want="$(shows "$o")"
+        awww_shows_on "$o" "$want" || awww_img_on "$o" "$want"
+    done
+    # Checked as apply_image checks: awww reports the new picture as the fade
+    # begins, so this is quick, and a monitor that missed it gets a cut.
+    for o in ${stills[@]+"${stills[@]}"}; do
+        want="$(shows "$o")"
+        wait_until 18 0.15 awww_shows_on "$o" "$want" \
+            || awww_img_on "$o" "$want" cut \
+            || warn "awww did not put $(basename "$want") on $o"
+    done
+    return 0
+}
+
+# The namespace of player $1's surfaces.
+player_layer() {
+    local -a argv=()
+    player_argv "$1" argv
+    video_layer "$([[ "${argv[0]:-}" == *skwd-wall-vk ]] && echo skwd || echo mpvpaper)"
+}
+
 # ---------------------------------------------------------------
 # 4b. still -- the same wallpaper, minus the decoder
 # ---------------------------------------------------------------
@@ -1474,44 +1877,56 @@ apply_video() {
 # is starting, for a picture that goes away when it ends. The palette follows
 # the wallpaper, and the wallpaper has not changed -- it is paused.
 if [[ "$MODE" == "still" ]]; then
-    if is_video "$TARGET"; then
-        # THE FRAME HAS TO BE THE ONE ON SCREEN, AND AT THE SIZE OF THE SCREEN.
-        # Reusing frame_for's thumbnail was wrong on both counts, and both were
-        # visible: it is the frame at second 2 scaled to 1280 wide, so freezing
-        # a 115 s loop threw the picture back to a different moment of it --
-        # which reads as a different wallpaper, not as a pause -- and then those
-        # 1280 pixels were blown up to 2560x1440 and 1080x1920, which is what
-        # made the desktop and niri's overview look muddy.
-        #
-        # The thumbnail is not wrong for what it was made for: matugen and the
-        # QML pickers want ONE small deterministic frame per video, and they
-        # still get exactly that.
-        #
-        # The capture has to happen BEFORE the video is stopped: no player, no
-        # frame to ask for.
+    PIDS="$(video_pids)"
+    if [[ -z "${PIDS// /}" ]]; then
+        echo "wallpaper: $(basename "$CURRENT") is already a still, nothing to freeze"
+        exit 0
+    fi
+    # EACH PLAYER FREEZES TO ITS OWN FRAME, on its own monitor or on all of them.
+    #
+    # THE FRAME HAS TO BE THE ONE ON SCREEN, AND AT THE SIZE OF THE SCREEN.
+    # Reusing frame_for's thumbnail was wrong on both counts, and both were
+    # visible: it is the frame at second 2 scaled to 1280 wide, so freezing
+    # a 115 s loop threw the picture back to a different moment of it --
+    # which reads as a different wallpaper, not as a pause -- and then those
+    # 1280 pixels were blown up to 2560x1440 and 1080x1920, which is what
+    # made the desktop and niri's overview look muddy.
+    #
+    # The thumbnail is not wrong for what it was made for: matugen and the
+    # QML pickers want ONE small deterministic frame per video, and they
+    # still get exactly that.
+    #
+    # The capture has to happen BEFORE the video is stopped: no player, no
+    # frame to ask for. awww comes up FIRST and only then does the video stop,
+    # so the background layer is never empty in between. No fade: it is the
+    # picture already on screen.
+    mkdir -p "$(dirname "$STILL_FRAME")"
+    awww_start
+    for PID in $PIDS; do
+        ON="$(player_output "$PID")" || continue
+        FILE="$CURRENT"
+        [[ "$ON" != "*" ]] && FILE="$(shows "$ON")"
         STILL="$STILL_FRAME"
-        mkdir -p "$(dirname "$STILL")"
-        if ! video_capture "$STILL"; then
+        [[ "$ON" != "*" ]] && STILL="${STILL_FRAME%.png}-$ON.png"
+        if ! video_capture "$STILL" "$PID"; then
             # Ground is given up one step at a time: same timestamp as the old
             # behaviour but at the video's real size, and only then the
             # thumbnail, which at least always exists.
-            if extract_frame "$TARGET" "$STILL"; then
-                warn "mpv did not answer, froze to the opening frame instead"
+            if extract_frame "$FILE" "$STILL"; then
+                warn "the player did not answer, froze to the opening frame instead"
             else
-                STILL="$(frame_for "$TARGET")" \
-                    || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
+                STILL="$(frame_for "$FILE")" \
+                    || die "could not extract a frame from $(basename "$FILE") (is ffmpeg installed?)"
             fi
         fi
-        # awww comes up FIRST and only then does the video stop, so the
-        # background layer is never empty in between. No fade: it is the picture
-        # already on screen.
-        awww_start
-        awww_cut_to "$STILL" || warn "awww left an output on a different image"
-        video_stop
-        echo "wallpaper: $(basename "$TARGET") frozen to a still frame"
-    else
-        echo "wallpaper: $(basename "$TARGET") is already a still, nothing to freeze"
-    fi
+        if [[ "$ON" == "*" ]]; then
+            awww_cut_to "$STILL" || warn "awww left an output on a different image"
+        else
+            awww_img_on "$ON" "$STILL" cut || warn "awww did not freeze $ON"
+        fi
+    done
+    video_stop
+    echo "wallpaper: videos frozen to a still frame"
     exit 0
 fi
 
@@ -1524,6 +1939,11 @@ fi
 #
 # The wait is for a wallpaper being applied at this very moment, at login above
 # all, to finish covering the monitors by itself.
+if [[ "$MODE" == "repair" && -n "$SPLIT" ]]; then
+    apply_split
+    outputs_save
+    exit 0
+fi
 if [[ "$MODE" == "repair" ]]; then
     is_video "$TARGET" || exit 0
     wait_until 8 0.25 skwd_on_every_output && exit 0
@@ -1564,6 +1984,30 @@ announce() {
 # as a fade begins, so a still has no such wait.
 #
 # The price is having to take it back when nothing could play the video.
+# ---- Each monitor its own ----
+# The colours follow the primary monitor and nothing else: they are announced
+# only when its wallpaper is a different one, the same way as below.
+if [[ -n "$SPLIT" ]]; then
+    NEW_PRIMARY="$CURRENT"
+    [[ -n "$PRIMARY" ]] && NEW_PRIMARY="$(shows "$PRIMARY")"
+    apply_split
+    [[ -n "$PRIMARY" ]] && NEW_PRIMARY="$(shows "$PRIMARY")"
+    outputs_save
+    if [[ "$NEW_PRIMARY" != "$CURRENT" || "$MODE" == "reapply" ]]; then
+        if is_video "$NEW_PRIMARY"; then
+            PALETTE_SOURCE="$(frame_for "$NEW_PRIMARY")" \
+                || die "could not extract a frame from $(basename "$NEW_PRIMARY") (is ffmpeg installed?)"
+        else
+            PALETTE_SOURCE="$NEW_PRIMARY"
+        fi
+        [[ "$NEW_PRIMARY" != "$CURRENT" ]] && { announce "$NEW_PRIMARY" "$PALETTE_SOURCE" || exit 1; }
+    fi
+    for o in "${OUTPUTS[@]}"; do
+        echo "wallpaper: $o $(basename "$(shows "$o")")"
+    done
+    exit 0
+fi
+
 if is_video "$TARGET"; then
     OLD_SOURCE=""
     [[ -r "$PALETTE_SOURCE_FILE" ]] && OLD_SOURCE="$(<"$PALETTE_SOURCE_FILE")"
@@ -1584,5 +2028,6 @@ else
     apply_image "$TARGET"
     announce "$TARGET" "$TARGET" || exit 1
 fi
+outputs_save
 
 echo "wallpaper: $(basename "$TARGET")"

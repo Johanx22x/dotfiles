@@ -65,9 +65,13 @@ Singleton {
     // wallpaper-switch and not awww: the script is what also has the desktop
     // recoloured. Applying the one already on screen is not a no-op either, it
     // reapplies, which is the way back after a matugen template was edited.
-    function apply(path: string): void {
+    //
+    // `output` is a monitor's connector name, for that monitor alone; left
+    // out or empty, every monitor gets it.
+    function apply(path: string, output: string): void {
         root.close();
-        Quickshell.execDetached(["wallpaper-switch", "set", path]);
+        Quickshell.execDetached(["wallpaper-switch", "set", path,
+            ...(output ? ["--output", output] : [])]);
     }
 
     IpcHandler {

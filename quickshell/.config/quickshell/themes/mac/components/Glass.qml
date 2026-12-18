@@ -41,6 +41,8 @@ Item {
             width: root.screen?.width ?? 0
             height: root.screen?.height ?? 0
             sourceComponent: Frost {}
+            // Each monitor's own wallpaper behind its glass.
+            onLoaded: (item as Frost).screenName = Qt.binding(() => root.screen?.name ?? "")
         }
 
         Rectangle {
