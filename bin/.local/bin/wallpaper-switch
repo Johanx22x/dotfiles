@@ -85,6 +85,9 @@ FADE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-fade"
 OUTPUTS_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-outputs.json"
 PRIMARY_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper-primary"
 
+# As called, for the run that comes back under the lock (see "One change at a
+# time"): the loop below takes --output out of "$@".
+ORIG_ARGS=("$@")
 OUTPUT=""
 ARGS=()
 while (( $# )); do
@@ -1271,6 +1274,55 @@ if [[ "$MODE" == "thumbs" ]]; then
 
     echo "wallpaper thumbnails: $THUMBS stills, $MADE frames, $CLIPS preview sequences, $GONE stale removed"
     exit 0
+fi
+
+# ---------------------------------------------------------------
+# One change at a time, and the newest one wins
+# ---------------------------------------------------------------
+# TWO RUNS AT ONCE UNDID EACH OTHER. Each reads what every monitor shows when it
+# starts, starts and stops players, and writes its whole record back when it is
+# done -- so picking wallpapers in quick succession left a run that began
+# earlier writing a record from before the later one, and the desktop "went
+# back by itself". Reproduced with four quick `set --output` in a sandbox: one
+# monitor ended on a wallpaper that was not the last one asked for, every time,
+# before 2026-12-17 as much as after.
+#
+# THE LOCK IS TAKEN HERE, before anything is read that another run could be
+# changing, and held by flock for as long as this run lives. `exec flock -o`
+# rather than a descriptor of our own: -o keeps the lock out of everything this
+# run starts, and it starts daemons -- awww and the video players -- that
+# outlive it and would otherwise hold the lock for good.
+#
+# A `set` THAT WAS OVERTAKEN WHILE IT WAITED IS DROPPED. Every set leaves its
+# ticket under the monitor it is for (or "all") as it arrives; once it has the
+# lock, a ticket that is no longer the newest there means somebody picked again
+# since, and fading to this one first would only be a fade nobody wants. next,
+# prev and random are steps, and every press is one, so they wait and are never
+# dropped; reapply, repair and still are never dropped either.
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/wallpaper-switch.lock"
+TICKETS_DIR="${XDG_RUNTIME_DIR:-/tmp}/wallpaper-switch.tickets"
+if [[ -z "${WS_HOLDS_LOCK:-}" ]]; then
+    WS_TICKET=""
+    if [[ "$MODE" == "set" ]]; then
+        mkdir -p "$TICKETS_DIR"
+        WS_TICKET="$(date +%s%N).$$"
+        printf '%s\n' "$WS_TICKET" > "$TICKETS_DIR/${OUTPUT:-all}"
+    fi
+    WS_HOLDS_LOCK=1 WS_TICKET="$WS_TICKET" exec flock -o "$LOCK_FILE" "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+fi
+unset WS_HOLDS_LOCK
+if [[ -n "${WS_TICKET:-}" ]]; then
+    newest="$(cat "$TICKETS_DIR/${OUTPUT:-all}" 2>/dev/null)"
+    # A set for every monitor is overtaken by a newer one for any of them too.
+    if [[ -z "$OUTPUT" ]]; then
+        for f in "$TICKETS_DIR"/*; do
+            [[ -r "$f" ]] && [[ "$(<"$f")" > "$newest" ]] && newest="$(<"$f")"
+        done
+    fi
+    if [[ -n "$newest" && "$newest" != "$WS_TICKET" ]]; then
+        echo "wallpaper: $(basename "${2:-}") skipped, a newer one was picked"
+        exit 0
+    fi
 fi
 
 CURRENT=""
