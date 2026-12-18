@@ -94,6 +94,8 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
 
     WlrLayershell.namespace: "quickshell-desktop"
+    // The panes in this window that want the compositor's blur: modules/BlurRegions.qml.
+    BackgroundEffect.blurRegion: Region { regions: BlurRegions.of(root, BlurRegions.revision) }
     WlrLayershell.layer: root.editing ? WlrLayer.Top : WlrLayer.Bottom
     WlrLayershell.keyboardFocus: root.editing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 

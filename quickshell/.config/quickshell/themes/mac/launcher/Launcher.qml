@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import Quickshell
 import Quickshell.Wayland
+import qs.modules
 import QtQuick
 import qs
 import qs.components as Core
@@ -25,6 +26,8 @@ PanelWindow {
     screen: modelData
     visible: LauncherState.isOpen
     WlrLayershell.namespace: "quickshell-launcher"
+    // The panes in this window that want the compositor's blur: modules/BlurRegions.qml.
+    BackgroundEffect.blurRegion: Region { regions: BlurRegions.of(root, BlurRegions.revision) }
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     exclusionMode: ExclusionMode.Ignore

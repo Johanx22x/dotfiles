@@ -16,6 +16,15 @@ Singleton {
     readonly property real barScale: Theme.barHeight / 34
     readonly property bool clearBar: Themes.option("bar") === "clear"
     readonly property bool frosted: Themes.option("frost") !== false
+    // LIVE GLASS: the compositor blurs what is behind each pane, instead of the
+    // pane drawing a blurred still of the wallpaper (components/Frost.qml). niri
+    // only: its blur is xray, so what it blurs is the wallpaper layer -- the
+    // same thing Frost shows -- but the one on screen, so a video wallpaper moves
+    // behind the glass rather than wearing one frame. Measured on 2026-12-17
+    // with skwd-wall-vk: the blurred patch changes 20-30 levels on average
+    // between captures 0.7 s apart. Hyprland is left on Frost until it has been
+    // checked the same way.
+    readonly property bool liveGlass: root.frosted && Compositor.flavor === "niri"
     // How far the transparency dial is from where it starts. The glass here
     // was drawn at the dial's default, so every pane's tint is that tint times
     // this: at the default nothing changes, and moving the dial moves the bar,

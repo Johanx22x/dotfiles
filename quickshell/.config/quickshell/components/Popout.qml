@@ -184,6 +184,8 @@ PanelWindow {
     }
 
     WlrLayershell.namespace: "quickshell-popout"
+    // The panes in this window that want the compositor's blur: modules/BlurRegions.qml.
+    BackgroundEffect.blurRegion: Region { regions: BlurRegions.of(root, BlurRegions.revision) }
     // Overlay, above the notification panel on Top. A menu is something the
     // user opened on purpose and is looking at right now; a notification
     // arrives on its own and can wait its turn. Stacking within one layer is

@@ -31,6 +31,8 @@ PanelWindow {
     exclusiveZone: 0
 
     WlrLayershell.namespace: "quickshell-notifications"
+    // The panes in this window that want the compositor's blur: modules/BlurRegions.qml.
+    BackgroundEffect.blurRegion: Region { regions: BlurRegions.of(root, BlurRegions.revision) }
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
