@@ -16,6 +16,17 @@ Singleton {
     readonly property real barScale: Theme.barHeight / 34
     readonly property bool clearBar: Themes.option("bar") === "clear"
     readonly property bool frosted: Themes.option("frost") !== false
+    // How far the transparency dial is from where it starts. The glass here
+    // was drawn at the dial's default, so every pane's tint is that tint times
+    // this: at the default nothing changes, and moving the dial moves the bar,
+    // the dock, the widgets and the panels together, each keeping its weight
+    // against the others. It used to be pinned at 66% by the theme, which left
+    // the dial moving every window but the shell.
+    readonly property real glassScale: Config.opacity / Config.opacityDefault
+
+    function glassAlpha(density: real): real {
+        return Math.max(0, Math.min(1, density * root.glassScale));
+    }
     readonly property bool tiles: Themes.option("tiles") !== false
     readonly property int dockSize: Themes.option("dockSize") ?? 54
     readonly property real dockZoom: (Themes.option("dockZoom") ?? 175) / 100

@@ -34,7 +34,7 @@ FloatingWindow {
     Rectangle {
         anchors.fill: parent
         radius: root.corner
-        color: Mac.frosted ? Theme.glass(Theme.surfaceContainer) : Theme.surfaceContainer
+        color: Mac.frosted ? Qt.alpha(Theme.surfaceContainer, Mac.glassAlpha(0.66)) : Theme.surfaceContainer
     }
 
     // The page is denser than the sidebar: that is where there is text to read.
