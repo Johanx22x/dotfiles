@@ -30,7 +30,8 @@ Singleton {
         { kind: "updates",   title: "Updates",   sizes: ["S"],      glyph: Icons.update },
         { kind: "github",    title: "GitHub",    sizes: ["M", "L", "S"], glyph: Icons.terminal },
         { kind: "replays",   title: "Replays",   sizes: ["M", "L"], glyph: Icons.replay },
-        { kind: "screenshots", title: "Screenshots", sizes: ["L", "M"], glyph: Icons.camera }
+        { kind: "screenshots", title: "Screenshots", sizes: ["L", "M"], glyph: Icons.camera },
+        { kind: "playing",   title: "Continue playing", sizes: ["L", "M"], glyph: Icons.gamepad }
     ]
 
     function describe(kind: string): var {
