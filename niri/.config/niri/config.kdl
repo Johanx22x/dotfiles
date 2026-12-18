@@ -1237,6 +1237,15 @@ include optional=true "~/.config/niri/opacity.kdl"
 // THERE ARE NONE, AND THAT IS THE POINT. The shell's glass is blurred here, and
 // niri is told where by the shell rather than by this file.
 //
+// SINCE 2026-12-17 THE MAC THEME ASKS AGAIN, and the notes below say why it had
+// stopped. Its panes name their shape a pixel inside the curve
+// (modules/BlurRegions.qml, themes/mac/components/Glass.qml), and the band
+// that leaves -- the "dark unblurred ring" below -- is painted with the shell's
+// own still frost under the hairline. What that buys is the one thing the
+// still frost could not do: a video wallpaper moves behind the glass, because
+// xray blurs the background layer as it is on screen. genesis and windows ask
+// for nothing, and everything below is still true of them.
+//
 // niri implements ext-background-effect: the SURFACE names the region behind it
 // that should be blurred, and the compositor honours it with no rule of any
 // kind. THE SHELL NO LONGER ASKS, AND NIRI NO LONGER TELLS: there is no blur

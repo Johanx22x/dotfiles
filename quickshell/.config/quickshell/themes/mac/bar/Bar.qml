@@ -50,6 +50,8 @@ PanelWindow {
     exclusiveZone: Theme.barHeight
 
     WlrLayershell.namespace: "quickshell-bar"
+    // The panes in this window that want the compositor's blur: modules/BlurRegions.qml.
+    BackgroundEffect.blurRegion: Region { regions: BlurRegions.of(root, BlurRegions.revision) }
     WlrLayershell.layer: WlrLayer.Top
 
     anchors {
