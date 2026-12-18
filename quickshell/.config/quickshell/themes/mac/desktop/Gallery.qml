@@ -102,7 +102,17 @@ Glass {
                         width: parent.width - 18
 
                         Symbol { name: root.symbols[card.modelData.kind] ?? "plus"; size: 22; color: Theme.primary }
-                        Label { topPadding: 7; text: card.modelData.title; size: 13; font.weight: Font.DemiBold }
+                        // A long name ("Continue playing") takes a second line
+                        // rather than running past the card.
+                        Label {
+                            width: parent.width
+                            topPadding: 7
+                            text: card.modelData.title
+                            size: 13
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                        }
                         Label {
                             width: parent.width
                             text: root.full === card.modelData.kind ? "No room left"
