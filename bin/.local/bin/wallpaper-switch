@@ -759,13 +759,24 @@ player_output() {
 
 # Is player $1 playing $2? skwd changes video without changing its command
 # line, so it is asked through the files it has open.
+# WHETHER TWO PATHS ARE ONE FILE, links followed. A Workshop wallpaper is named
+# by its link in the collection (as_listed) while a player holds the file the
+# link points to, so a plain string comparison said "not playing" about a
+# video that was. That cost every change to one five seconds of waiting for a
+# handover that had already happened, then a second player for the same video
+# -- and, under the lock, every change queued behind it.
+same_file() {
+    [[ "$1" == "$2" ]] && return 0
+    [[ "$(readlink -f -- "$1" 2>/dev/null)" == "$(readlink -f -- "$2" 2>/dev/null)" ]]
+}
+
 player_plays() {
     local -a argv=()
     player_argv "$1" argv
     (( ${#argv[@]} >= 3 )) || return 1
     case "${argv[0]##*/}" in
         skwd-wall-vk) skwd_plays_only "$1" "$2" ;;
-        *)            [[ "${argv[-1]}" == "$2" ]] ;;
+        *)            same_file "${argv[-1]}" "$2" ;;
     esac
 }
 
@@ -804,11 +815,19 @@ skwd_send() {
 # and this is better than a report: during a fade it holds both files, and a
 # file it could not play is never kept.
 skwd_plays_only() {
-    local fd target seen=1
-    for fd in "/proc/$1/fd/"*; do
-        target="$(readlink "$fd" 2>/dev/null)" || continue
+    local target seen=1 want
+    local -a targets=()
+    # What the player has open is the file itself, so the link the collection
+    # names a Workshop wallpaper by is followed first. See same_file.
+    want="$(readlink -f -- "$2" 2>/dev/null)" || want="$2"
+    # ONE readlink FOR EVERY DESCRIPTOR, not one each. skwd holds about seventy,
+    # and this is polled up to a hundred times by wait_until: a fork apiece made
+    # each poll cost 0.15 s, so a wait meant to give up after five seconds gave
+    # up after twenty.
+    mapfile -t targets < <(readlink -- "/proc/$1/fd/"* 2>/dev/null)
+    for target in ${targets[@]+"${targets[@]}"}; do
         is_video "$target" || continue
-        [[ "$target" == "$2" ]] || return 1
+        [[ "$target" == "$want" ]] || return 1
         seen=0
     done
     return "$seen"
