@@ -1030,6 +1030,19 @@ outputs_load() {
     done < <(jq -r '.outputs // {} | to_entries[] | "\(.key)\t\(.value)"' "$OUTPUTS_FILE" 2>/dev/null)
 }
 
+# WHAT EACH MONITOR SHOWS IS WRITTEN AS ITS FADE STARTS, like the palette in
+# announce, and not only once it is over. The shell's glass reads this file to
+# know which picture is behind each pane; written at the end, the panes began
+# their own crossfade after the wallpaper had finished its, and the change read
+# as two fades one after the other. Written again at the end, for a monitor that
+# kept what it had. outputs_back is the record taken back when nothing went up.
+outputs_back() {
+    local o
+    WANT=()
+    for o in "${!BEFORE[@]}"; do WANT["$o"]="${BEFORE[$o]}"; done
+    outputs_save
+}
+
 outputs_save() {
     local name
     # No monitors answered: nothing is known, so nothing is overwritten.
@@ -2011,6 +2024,8 @@ if [[ -n "$SPLIT" ]]; then
         announce "$NEW_PRIMARY" "$PALETTE_SOURCE" || exit 1
         ANNOUNCED="$NEW_PRIMARY"
     fi
+    # Recorded before the fades as well as after them: see outputs_back.
+    outputs_save
     apply_split
     [[ -n "$PRIMARY" ]] && NEW_PRIMARY="$(shows "$PRIMARY")"
     outputs_save
@@ -2036,20 +2051,24 @@ if is_video "$TARGET"; then
         || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
 
     announce "$TARGET" "$PALETTE_SOURCE" || exit 1
+    outputs_save
 
     # A subshell, because apply_video leaves through die.
     if ! ( apply_video "$TARGET" ); then
         [[ -n "$CURRENT" && -r "$OLD_SOURCE" ]] && announce "$CURRENT" "$OLD_SOURCE"
+        outputs_back
         exit 1
     fi
 else
     OLD_SOURCE=""
     [[ -r "$PALETTE_SOURCE_FILE" ]] && OLD_SOURCE="$(<"$PALETTE_SOURCE_FILE")"
     announce "$TARGET" "$TARGET" || exit 1
+    outputs_save
 
     # A subshell for the same reason, and taken back the same way.
     if ! ( apply_image "$TARGET" ); then
         [[ -n "$CURRENT" && -r "$OLD_SOURCE" ]] && announce "$CURRENT" "$OLD_SOURCE"
+        outputs_back
         exit 1
     fi
 fi
