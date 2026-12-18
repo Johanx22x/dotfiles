@@ -42,6 +42,24 @@ PanelWindow {
     property bool filtersOpen: false
     property bool settingsOpen: false
 
+    // WHICH MONITOR ENTER PUTS IT ON: a connector name, or "" for all of them.
+    // Opens on all of them while they show the same, and on this one when they
+    // differ, since that is the one being looked at.
+    property string target: ""
+    readonly property var screens: Screens.all
+    readonly property bool manyScreens: root.screens.length > 1
+    // What the target monitor shows now: where the carousel opens.
+    readonly property string targetPath: root.target === ""
+        ? WallpaperLibrary.currentPath : WallpaperLibrary.pathFor(root.target)
+    readonly property int targetIndex: WallpaperLibrary.entries.findIndex(entry => entry.path === root.targetPath)
+    onTargetChanged: if (root.visible && !root.workshop && root.targetIndex >= 0)
+        root.jump(root.targetIndex)
+
+    function nextTarget(): void {
+        const names = ["", ...root.screens.map(screen => screen.name)];
+        root.target = names[(names.indexOf(root.target) + 1) % names.length];
+    }
+
     // The layout is the theme's `carousel` option. "slices" is the strip.
     readonly property string layout: Mac.carouselLayout
     readonly property bool gridded: root.layout !== "slices"
@@ -124,10 +142,10 @@ PanelWindow {
         if (!entry)
             return;
         if (!root.workshop || (entry.downloaded && entry.path !== "")) {
-            WallpaperState.apply(entry.path);
+            WallpaperState.apply(entry.path, root.target);
             return;
         }
-        WorkshopState.download(entry.id, !download);
+        WorkshopState.download(entry.id, !download, root.target);
     }
 
     // Escape, from the innermost thing outwards.
@@ -150,6 +168,9 @@ PanelWindow {
     function shortcut(event: var): void {
         if (event.key === Qt.Key_Comma && (event.modifiers & Qt.ControlModifier)) {
             root.settingsOpen = !root.settingsOpen;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier) && root.manyScreens) {
+            root.nextTarget();
             event.accepted = true;
         }
     }
@@ -248,7 +269,8 @@ PanelWindow {
             return;
         }
         root.mode = "collection";
-        root.jump(WallpaperLibrary.currentIndex);
+        root.target = WallpaperLibrary.split ? (root.modelData?.name ?? "") : "";
+        root.jump(root.targetIndex >= 0 ? root.targetIndex : WallpaperLibrary.currentIndex);
         // The rotation can have moved since the last look: from a terminal,
         // from the settings, or by the timer itself. Two short processes.
         WallpaperRotation.probe();
@@ -285,7 +307,7 @@ PanelWindow {
                 ? WallpaperLibrary.entries.findIndex(entry => entry.path === root.pendingPath) : -1;
             if (fresh >= 0)
                 root.pendingPath = "";
-            root.jump(fresh >= 0 ? fresh : WallpaperLibrary.currentIndex);
+            root.jump(fresh >= 0 ? fresh : root.targetIndex >= 0 ? root.targetIndex : WallpaperLibrary.currentIndex);
         }
     }
 
@@ -510,47 +532,130 @@ PanelWindow {
             y: Math.round(root.gridded ? 2.2 * root.unit : root.stripTop - 2.4 * root.unit - height)
             spacing: 14
 
-            Rectangle {
+            // The tabs, and beside them the monitor it goes on.
+            Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: tabs.implicitWidth + 6
-                height: tabs.implicitHeight + 6
-                radius: 11
-                color: Qt.rgba(13 / 255, 14 / 255, 18 / 255, 0.62)
+                spacing: 10
 
-                Row {
-                    id: tabs
+                Rectangle {
+                    width: tabs.implicitWidth + 6
+                    height: tabs.implicitHeight + 6
+                    radius: 11
+                    color: Qt.rgba(13 / 255, 14 / 255, 18 / 255, 0.62)
 
-                    x: 3
-                    y: 3
+                    Row {
+                        id: tabs
 
-                    Repeater {
-                        model: [{ mode: "collection", label: "Collection" }, { mode: "workshop", label: "Workshop" }]
+                        x: 3
+                        y: 3
 
-                        Rectangle {
-                            id: tab
+                        Repeater {
+                            model: [{ mode: "collection", label: "Collection" }, { mode: "workshop", label: "Workshop" }]
 
-                            required property var modelData
-                            readonly property bool lit: root.mode === tab.modelData.mode
+                            Rectangle {
+                                id: tab
 
-                            width: tabLabel.implicitWidth + 32
-                            height: tabLabel.implicitHeight + 16
-                            radius: 8
-                            color: tab.lit ? Mac.film3 : "transparent"
+                                required property var modelData
+                                readonly property bool lit: root.mode === tab.modelData.mode
 
-                            Label {
-                                id: tabLabel
+                                width: tabLabel.implicitWidth + 32
+                                height: tabLabel.implicitHeight + 16
+                                radius: 8
+                                color: tab.lit ? Mac.film3 : "transparent"
 
-                                anchors.centerIn: parent
-                                text: tab.modelData.label
-                                size: 13.5
-                                font.weight: tab.lit ? Font.DemiBold : Font.Medium
-                                opacity: tab.lit ? 1 : 0.72
+                                Label {
+                                    id: tabLabel
+
+                                    anchors.centerIn: parent
+                                    text: tab.modelData.label
+                                    size: 13.5
+                                    font.weight: tab.lit ? Font.DemiBold : Font.Medium
+                                    opacity: tab.lit ? 1 : 0.72
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.switchTo(tab.modelData.mode)
+                                }
                             }
+                        }
+                    }
+                }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.switchTo(tab.modelData.mode)
+                // The monitor Enter puts it on, when there is more than one.
+                Rectangle {
+                    visible: root.manyScreens
+                    width: screenRow.implicitWidth + 6
+                    height: screenRow.implicitHeight + 6
+                    radius: 11
+                    color: Qt.rgba(13 / 255, 14 / 255, 18 / 255, 0.62)
+
+                    Row {
+                        id: screenRow
+
+                        x: 3
+                        y: 3
+
+                        Repeater {
+                            model: [null, ...root.screens]
+
+                            Rectangle {
+                                id: pick
+
+                                required property var modelData
+                                readonly property string name: pick.modelData?.name ?? ""
+                                readonly property bool lit: root.target === pick.name
+
+                                width: pickRow.implicitWidth + 28
+                                height: tabs.implicitHeight
+                                radius: 8
+                                color: pick.lit ? Mac.film3 : "transparent"
+
+                                Row {
+                                    id: pickRow
+
+                                    anchors.centerIn: parent
+                                    spacing: 7
+
+                                    // Every monitor, or this one, drawn to its own shape.
+                                    Repeater {
+                                        model: pick.modelData ? [pick.modelData] : root.screens
+
+                                        Rectangle {
+                                            id: glyph
+
+                                            required property var modelData
+                                            readonly property real long: 15
+                                            readonly property bool upright: glyph.modelData.height > glyph.modelData.width
+
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: glyph.upright ? glyph.long * 0.6 : glyph.long
+                                            height: glyph.upright ? glyph.long : glyph.long * 0.6
+                                            radius: 2
+                                            color: "transparent"
+                                            border.width: 1.5
+                                            border.color: Qt.rgba(1, 1, 1, pick.lit ? 0.95 : 0.6)
+                                        }
+                                    }
+
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: pick.modelData
+                                            ? (pick.modelData.model && pick.modelData.model !== "Unknown"
+                                                ? pick.modelData.model : pick.name)
+                                            : root.screens.length === 2 ? "Both" : "All"
+                                        size: 13.5
+                                        font.weight: pick.lit ? Font.DemiBold : Font.Medium
+                                        opacity: pick.lit ? 1 : 0.72
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.target = pick.name
+                                }
                             }
                         }
                     }
@@ -836,10 +941,11 @@ PanelWindow {
             Repeater {
                 model: root.workshop
                     ? [[root.arrows, "Browse"], ["Enter", "Download and put on"], ["Shift Enter", "Download only"],
-                       ["Ctrl F", "Filters"], ["Ctrl ,", "Settings"], ["Tab", "Collection"],
+                       ["Ctrl F", "Filters"], ...(root.manyScreens ? [["Ctrl S", "Screen"]] : []), ["Ctrl ,", "Settings"], ["Tab", "Collection"],
                        ["Esc", WorkshopState.downloading !== "" && root.downloadOf ? "Cancel the download" : "Close"]]
                     : [[root.arrows, "Browse"], ["Enter", "Put on"],
                        ...(root.current?.workshop ? [["Del", "Remove"]] : []),
+                       ...(root.manyScreens ? [["Ctrl S", "Screen"]] : []),
                        ["Ctrl ,", "Settings"], ["Tab", "Find more on the Workshop"], ["Esc", "Close"]]
 
                 Row {

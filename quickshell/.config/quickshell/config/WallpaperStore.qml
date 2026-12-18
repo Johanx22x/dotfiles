@@ -49,6 +49,8 @@ Singleton {
     // spelling of the path on this side. It was four, and one of them followed
     // $XDG_CACHE_HOME while the other three and the script did not.
     readonly property string wallpaperCurrentPath: `${Paths.cacheDir}/wallpaper-current`
+    // What each monitor shows, when they differ: wallpaper-switch's OUTPUTS_FILE.
+    readonly property string wallpaperOutputsPath: `${Paths.cacheDir}/wallpaper-outputs.json`
 
     // ---------------- What a wallpaper can be ----------------
     //

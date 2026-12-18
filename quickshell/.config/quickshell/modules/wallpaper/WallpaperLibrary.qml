@@ -28,6 +28,37 @@ Singleton {
 
     readonly property string currentName: root.currentPath.split("/").pop().replace(/\.[^.]+$/, "")
 
+    // EACH MONITOR CAN HAVE ITS OWN. currentPath is the primary monitor's, the
+    // one the colours come from; the others are here, by connector name, as
+    // wallpaper-switch last wrote them. A monitor it has not written shows the
+    // primary's.
+    readonly property var outputs: {
+        try {
+            return JSON.parse(outputsFile.text() || "{}").outputs ?? {};
+        } catch (e) {
+            return {};
+        }
+    }
+    // Do the monitors show different wallpapers right now?
+    readonly property bool split: Screens.all.some(screen => root.pathFor(screen.name) !== root.currentPath)
+
+    function pathFor(output: string): string {
+        return root.outputs[output] ?? root.currentPath;
+    }
+
+    function nameOf(path: string): string {
+        return path.split("/").pop().replace(/\.[^.]+$/, "");
+    }
+
+    // The script takes the colours from the shell's main monitor, so both
+    // sides agree on which one that is.
+    readonly property string primaryName: Screens.mainName
+    onPrimaryNameChanged: root.recordPrimary()
+    function recordPrimary(): void {
+        if (root.primaryName !== "")
+            Quickshell.execDetached(["wallpaper-switch", "primary", root.primaryName]);
+    }
+
     // The folder as somebody would write it.
     readonly property string folderLabel: {
         const home = Quickshell.env("HOME");
@@ -40,6 +71,15 @@ Singleton {
         id: stateFile
 
         path: Config.wallpaperCurrentPath
+        watchChanges: true
+        onFileChanged: reload()
+        printErrors: false
+    }
+
+    FileView {
+        id: outputsFile
+
+        path: Config.wallpaperOutputsPath
         watchChanges: true
         onFileChanged: reload()
         printErrors: false

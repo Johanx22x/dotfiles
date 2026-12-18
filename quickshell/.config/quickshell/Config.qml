@@ -299,6 +299,7 @@ Singleton {
     // The wallpaper collection: config/WallpaperStore.qml
     readonly property string wallpaperDir: WallpaperStore.wallpaperDir
     readonly property string wallpaperCurrentPath: WallpaperStore.wallpaperCurrentPath
+    readonly property string wallpaperOutputsPath: WallpaperStore.wallpaperOutputsPath
     readonly property var wallpaperNameFilters: WallpaperStore.wallpaperNameFilters
     readonly property int wallpaperPreviewFps: WallpaperStore.wallpaperPreviewFps
     readonly property int wallpaperThumbsRevision: WallpaperStore.wallpaperThumbsRevision

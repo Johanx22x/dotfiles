@@ -167,11 +167,12 @@ Singleton {
     // ---- downloading ----
 
     // `apply` sets it as the wallpaper once it is in.
-    function download(id: string, apply: bool): void {
+    // `output`: as WallpaperState.apply's, where it goes once it is down.
+    function download(id: string, apply: bool, output: string): void {
         if (root.downloading === id || root.queued.some(q => q.id === id))
             return;
         if (root.downloading !== "") {
-            root.queued = [...root.queued, { id: id, apply: apply }];
+            root.queued = [...root.queued, { id: id, apply: apply, output: output ?? "" }];
             return;
         }
         const refused = Object.assign({}, root.refused);
@@ -181,7 +182,8 @@ Singleton {
         root.setProgress(id, 0, 0, "");
         fetch.apply = apply;
         fetch.finished = false;
-        fetch.command = ["wallpaper-workshop", "get", id, "--json", ...(apply ? ["--set"] : [])];
+        fetch.command = ["wallpaper-workshop", "get", id, "--json",
+            ...(apply ? ["--set"] : []), ...(apply && output ? ["--output", output] : [])];
         fetch.running = true;
     }
 
@@ -223,7 +225,7 @@ Singleton {
         if (root.queued.length > 0) {
             const [first, ...rest] = root.queued;
             root.queued = rest;
-            root.download(first.id, first.apply);
+            root.download(first.id, first.apply, first.output ?? "");
         }
     }
 

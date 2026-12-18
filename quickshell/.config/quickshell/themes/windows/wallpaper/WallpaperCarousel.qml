@@ -115,7 +115,7 @@ PanelWindow {
 
     function apply(entry: var): void {
         if (entry)
-            WallpaperState.apply(entry.path);
+            WallpaperState.apply(entry.path, "");
     }
 
     screen: modelData

@@ -30,7 +30,8 @@ Item {
     readonly property color pill: Qt.rgba(0, 0, 0, 0.42)
     readonly property color pillHover: Qt.rgba(0, 0, 0, 0.6)
 
-    readonly property string path: WallpaperLibrary.currentPath
+    // Each monitor locks over its own wallpaper.
+    readonly property string path: WallpaperLibrary.pathFor(root.modelData?.name ?? "")
 
     Image {
         id: picture
@@ -45,6 +46,7 @@ Item {
 
     Frost {
         anchors.fill: parent
+        screenName: root.modelData?.name ?? ""
         strength: 1
         opacity: root.typing ? 1 : 0
 

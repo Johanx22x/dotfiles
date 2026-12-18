@@ -495,9 +495,17 @@ ones on each side, and every live one playing. Enter applies, Escape leaves the 
 settings window keeps what is around the collection: which folder it is, how
 often it rotates by itself, and which wallpaper is on the desktop now.
 
+**Each monitor can have its own.** With more than one connected, the carousel
+has a monitor picker beside its tabs (Ctrl + S cycles it): *Both* puts the
+wallpaper everywhere, a monitor's name puts it on that one alone. The rotation
+gives every monitor a different one. The colours come from the main monitor's
+wallpaper and nothing else, so changing another one recolours nothing.
+
 ```sh
 wallpaper-switch next | prev | random | reapply
 wallpaper-switch set ~/Pictures/wallpapers/loop.mp4
+wallpaper-switch set ~/Pictures/wallpapers/a.png --output HDMI-A-1   # one monitor
+wallpaper-switch primary                 # the monitor the colours come from
 wallpaper-switch dir                     # print the collection folder
 wallpaper-switch dir ~/Pictures/walls    # move it
 wallpaper-switch dir pick                # move it, with a folder chooser
