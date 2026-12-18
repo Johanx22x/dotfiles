@@ -29,7 +29,8 @@ Singleton {
         { kind: "capture",   title: "Capture",   sizes: ["M"],      glyph: Icons.record },
         { kind: "updates",   title: "Updates",   sizes: ["S"],      glyph: Icons.update },
         { kind: "github",    title: "GitHub",    sizes: ["M", "L", "S"], glyph: Icons.terminal },
-        { kind: "replays",   title: "Replays",   sizes: ["M", "L"], glyph: Icons.replay }
+        { kind: "replays",   title: "Replays",   sizes: ["M", "L"], glyph: Icons.replay },
+        { kind: "screenshots", title: "Screenshots", sizes: ["L", "M"], glyph: Icons.camera }
     ]
 
     function describe(kind: string): var {
