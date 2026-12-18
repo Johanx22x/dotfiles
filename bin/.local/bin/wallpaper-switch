@@ -314,6 +314,25 @@ collect() {
     find -L "$1" -maxdepth 2 -type f \( "${expr[@]}" \) | sort
 }
 
+# THE PATH THE COLLECTION KNOWS A WALLPAPER BY. What wallpaper-workshop
+# downloads is in the collection as a link, workshop/<name>-<id>.mp4, to a file
+# under ~/.local/share/wallpaper-workshop. `set` used to resolve the link, so the
+# state file named the far end -- which no list holds: the shell's carousel
+# opened on the first wallpaper instead of the one on screen, and next/prev
+# started from the top. A path that is the far end of a link in the collection
+# becomes that link; anything else is left as it is.
+as_listed() {
+    local path="$1" w
+    [[ -n "$path" ]] || { printf '\n'; return; }
+    for w in "${WALLPAPERS[@]}"; do
+        [[ "$w" == "$path" ]] && { printf '%s\n' "$w"; return; }
+    done
+    for w in "${WALLPAPERS[@]}"; do
+        [[ -L "$w" && "$(readlink -f -- "$w")" == "$path" ]] && { printf '%s\n' "$w"; return; }
+    done
+    printf '%s\n' "$path"
+}
+
 is_video() {
     local ext="${1##*.}"
     ext="${ext,,}"
@@ -1026,7 +1045,7 @@ outputs_load() {
     local name path
     [[ -r "$OUTPUTS_FILE" ]] || return 0
     while IFS=$'\t' read -r name path; do
-        [[ -n "$name" ]] && WANT["$name"]="$path"
+        [[ -n "$name" ]] && WANT["$name"]="$(as_listed "$path")"
     done < <(jq -r '.outputs // {} | to_entries[] | "\(.key)\t\(.value)"' "$OUTPUTS_FILE" 2>/dev/null)
 }
 
@@ -1242,7 +1261,7 @@ if [[ "$MODE" == "thumbs" ]]; then
 fi
 
 CURRENT=""
-[[ -r "$STATE_FILE" ]] && CURRENT="$(<"$STATE_FILE")"
+[[ -r "$STATE_FILE" ]] && CURRENT="$(as_listed "$(<"$STATE_FILE")")"
 
 environment_find
 mapfile -t OUTPUTS < <(outputs_list)
@@ -1309,7 +1328,8 @@ case "$MODE" in
     set)
         TARGET="${2:-}"
         [[ -f "$TARGET" ]] || die "no such file: ${TARGET:-<empty>}"
-        TARGET="$(realpath "$TARGET")"
+        # -s: absolute, but a link stays the link. See as_listed.
+        TARGET="$(as_listed "$(realpath -s "$TARGET")")"
         ;;
     reapply)
         [[ -f "$CURRENT" ]] || die "no current wallpaper to reapply"
