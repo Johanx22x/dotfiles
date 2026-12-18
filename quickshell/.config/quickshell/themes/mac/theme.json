@@ -17,5 +17,6 @@
     "imageSize": 22,
     "screenCornerRadius": 0,
     "animDuration": 220,
-    "recolorDuration": 300
+    "recolorDuration": 300,
+    "recolorWithWallpaper": 1
 }

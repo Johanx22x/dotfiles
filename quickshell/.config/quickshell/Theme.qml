@@ -295,24 +295,50 @@ Singleton {
     // It is the THEME's to raise, now that motion is a token -- genesis keeps
     // the measured zero, and a theme that sets anything else is choosing the
     // effect rather than discovering it.
-    readonly property int recolorDuration: root.token("recolorDuration", 0)
+    //
+    // RIDING THE CROSSFADE AFTER ALL, for a theme that asks with
+    // `recolorWithWallpaper`. What sank the 1400ms above was the late start,
+    // not the length: since 2026-12-17 wallpaper-switch builds the palette
+    // BEFORE it starts the fade and waits for it, and writes the fade's length
+    // to ~/.cache/wallpaper-fade. So the colours start moving as the picture
+    // does, and over the same time and the same curve (awww's bezier, below)
+    // they end together. Without that file the theme's own recolorDuration.
+    readonly property bool recolorWithWallpaper: root.token("recolorWithWallpaper", 0) > 0
+    readonly property int wallpaperFade: {
+        const value = parseInt(fadeFile.text());
+        return isFinite(value) && value >= 0 && value <= 10000 ? value : -1;
+    }
+    readonly property int recolorDuration: root.recolorWithWallpaper && root.wallpaperFade >= 0
+        ? root.wallpaperFade : root.token("recolorDuration", 0)
+    // TRANSITION_BEZIER's default in wallpaper-switch, .42,0,.58,1, as Qt
+    // writes a cubic: the two control points, then the end.
+    readonly property var recolorCurve: [0.42, 0, 0.58, 1, 1, 1]
 
-    Behavior on surface { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on surfaceContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on surfaceContainerHigh { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on surfaceContainerHighest { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on textOnSurface { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on textOnSurfaceVariant { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on outline { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on outlineVariant { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on primary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on textOnPrimary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on primaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on textOnPrimaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on secondary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on secondaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on textOnSecondaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
-    Behavior on tertiary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.InOutQuad } }
+    FileView {
+        id: fadeFile
+
+        path: `${Config.cacheDir}/wallpaper-fade`
+        watchChanges: true
+        onFileChanged: reload()
+        printErrors: false
+    }
+
+    Behavior on surface { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on surfaceContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on surfaceContainerHigh { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on surfaceContainerHighest { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on textOnSurface { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on textOnSurfaceVariant { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on outline { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on outlineVariant { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on primary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on textOnPrimary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on primaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on textOnPrimaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on secondary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on secondaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on textOnSecondaryContainer { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
+    Behavior on tertiary { ColorAnimation { duration: root.recolorDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: root.recolorCurve } }
 
     // ---------------- Glass ----------------
     // 0.85 is this setup's standard, the same figure waybar, wofi and dunst

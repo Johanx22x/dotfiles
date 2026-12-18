@@ -63,6 +63,9 @@ STATE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-current"
 # The image the palette is built from: the wallpaper, or a video's still frame.
 # desktop-colours is the reader.
 PALETTE_SOURCE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-palette-source"
+# How long the fade about to start lasts, in milliseconds, for the shell: a
+# theme that recolours with the wallpaper times its colours to it.
+FADE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/wallpaper-fade"
 
 # ---- One wallpaper per monitor ----
 # `--output NAME` points next, prev, random and set at one monitor and leaves
@@ -1967,7 +1970,14 @@ fi
 #
 # $1 is the wallpaper and $2 the image its colours come from. Both records are
 # read live by the shell: the wallpaper for its glass, the colours for the rest.
+# The image the colours of wallpaper $1 come from: itself, or a video's frame.
+palette_source() {
+    if is_video "$1"; then frame_for "$1"; else printf '%s\n' "$1"; fi
+}
+
 announce() {
+    awk -v s="$TRANSITION_DURATION" 'BEGIN { printf "%d\n", s * 1000 }' | state_write "$FADE_FILE" \
+        || warn "could not record how long the fade lasts"
     echo "$1" > "$STATE_FILE"
     printf '%s\n' "$2" | state_write "$PALETTE_SOURCE_FILE" \
         || { warn "could not record which image the palette comes from"; return 1; }
@@ -1978,29 +1988,40 @@ announce() {
 # gets no picture out of is one nothing can play, and finding that out after the
 # old wallpaper was gone left the desktop with none.
 #
-# A VIDEO IS ANNOUNCED BEFORE IT IS UP. apply_video only returns once the video is
-# playing, after a fade it has to sit through, and announcing it then left the
-# desktop in the old colours for two seconds under the new picture. awww returns
-# as a fade begins, so a still has no such wait.
+# EVERY WALLPAPER IS ANNOUNCED BEFORE ITS FADE STARTS, and the fade waits for it.
+# The palette takes about a quarter of a second, and the shell reads it a moment
+# after it is written. Announced after the fade began -- as stills were until
+# 2026-12-17 -- the colours arrived half a second into a 1.4 s fade and read as
+# the shell playing an animation of its own. Announced first, the shell starts
+# its recolour as the picture starts to change, and a theme that animates it
+# over FADE_FILE's length ends with the picture too. The change starts that
+# quarter of a second later.
 #
-# The price is having to take it back when nothing could play the video.
+# The price is having to take it back when the wallpaper could not be put up.
 # ---- Each monitor its own ----
 # The colours follow the primary monitor and nothing else: they are announced
 # only when its wallpaper is a different one, the same way as below.
 if [[ -n "$SPLIT" ]]; then
     NEW_PRIMARY="$CURRENT"
     [[ -n "$PRIMARY" ]] && NEW_PRIMARY="$(shows "$PRIMARY")"
+    ANNOUNCED=""
+    if [[ "$NEW_PRIMARY" != "$CURRENT" ]]; then
+        PALETTE_SOURCE="$(palette_source "$NEW_PRIMARY")" \
+            || die "could not extract a frame from $(basename "$NEW_PRIMARY") (is ffmpeg installed?)"
+        announce "$NEW_PRIMARY" "$PALETTE_SOURCE" || exit 1
+        ANNOUNCED="$NEW_PRIMARY"
+    fi
     apply_split
     [[ -n "$PRIMARY" ]] && NEW_PRIMARY="$(shows "$PRIMARY")"
     outputs_save
-    if [[ "$NEW_PRIMARY" != "$CURRENT" || "$MODE" == "reapply" ]]; then
-        if is_video "$NEW_PRIMARY"; then
-            PALETTE_SOURCE="$(frame_for "$NEW_PRIMARY")" \
-                || die "could not extract a frame from $(basename "$NEW_PRIMARY") (is ffmpeg installed?)"
-        else
-            PALETTE_SOURCE="$NEW_PRIMARY"
-        fi
-        [[ "$NEW_PRIMARY" != "$CURRENT" ]] && { announce "$NEW_PRIMARY" "$PALETTE_SOURCE" || exit 1; }
+    # A reapply announces nothing, but makes sure the frame is there.
+    if [[ "$MODE" == "reapply" ]] && is_video "$NEW_PRIMARY"; then
+        frame_for "$NEW_PRIMARY" >/dev/null \
+            || die "could not extract a frame from $(basename "$NEW_PRIMARY") (is ffmpeg installed?)"
+    fi
+    # The primary kept the wallpaper it had: its colours go back with it.
+    if [[ -n "$ANNOUNCED" && "$NEW_PRIMARY" != "$ANNOUNCED" ]]; then
+        announce "$NEW_PRIMARY" "$(palette_source "$NEW_PRIMARY")" || exit 1
     fi
     for o in "${OUTPUTS[@]}"; do
         echo "wallpaper: $o $(basename "$(shows "$o")")"
@@ -2014,19 +2035,23 @@ if is_video "$TARGET"; then
     PALETTE_SOURCE="$(frame_for "$TARGET")" \
         || die "could not extract a frame from $(basename "$TARGET") (is ffmpeg installed?)"
 
-    announce "$TARGET" "$PALETTE_SOURCE" &
-    ANNOUNCED=$!
+    announce "$TARGET" "$PALETTE_SOURCE" || exit 1
 
     # A subshell, because apply_video leaves through die.
     if ! ( apply_video "$TARGET" ); then
-        wait "$ANNOUNCED"
         [[ -n "$CURRENT" && -r "$OLD_SOURCE" ]] && announce "$CURRENT" "$OLD_SOURCE"
         exit 1
     fi
-    wait "$ANNOUNCED" || exit 1
 else
-    apply_image "$TARGET"
+    OLD_SOURCE=""
+    [[ -r "$PALETTE_SOURCE_FILE" ]] && OLD_SOURCE="$(<"$PALETTE_SOURCE_FILE")"
     announce "$TARGET" "$TARGET" || exit 1
+
+    # A subshell for the same reason, and taken back the same way.
+    if ! ( apply_image "$TARGET" ); then
+        [[ -n "$CURRENT" && -r "$OLD_SOURCE" ]] && announce "$CURRENT" "$OLD_SOURCE"
+        exit 1
+    fi
 fi
 outputs_save
 
