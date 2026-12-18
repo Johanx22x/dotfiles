@@ -60,7 +60,7 @@ Glass {
                 anchors.leftMargin: 10
                 height: parent.height
                 width: parent.width - title.width - done.width - 30
-                text: "Click one to add it, then drag it to its place"
+                text: "Click one to add it, then drag it to its place. Tab picks a widget; arrows move it, S M L size it, Delete takes it off"
                 size: 13
                 color: Mac.dim
                 font.weight: Font.Normal
