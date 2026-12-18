@@ -15,7 +15,8 @@ Glass {
 
     readonly property var symbols: ({
         clock: "clock", calendar: "calendar", music: "note", system: "cpu", batteries: "battery",
-        timer: "timer", shelf: "shelf", capture: "display", updates: "update", github: "branch"
+        timer: "timer", shelf: "shelf", capture: "display", updates: "update", github: "branch",
+        replays: "replay"
     })
     readonly property var words: ({ S: "Small", M: "Medium", L: "Large" })
     readonly property int perRow: root.desktop.width < 960 ? 5 : 9
