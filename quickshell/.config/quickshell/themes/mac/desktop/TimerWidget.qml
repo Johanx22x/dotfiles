@@ -27,7 +27,7 @@ Widget {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Countdown.running ? "Pause" : Countdown.active ? "Resume" : "Start"
                 size: 12
-                color: Qt.rgba(1, 1, 1, 0.66)
+                color: Mac.quiet
             }
         }
         MouseArea {

@@ -37,6 +37,14 @@ Singleton {
     readonly property color film3: Qt.rgba(1, 1, 1, 0.24)
     readonly property color edge: Qt.rgba(1, 1, 1, 0.14)
     readonly property color line: Qt.rgba(1, 1, 1, 0.1)
+    // The second line of a widget: a date under the hour, a reading's unit.
+    readonly property color quiet: Qt.rgba(1, 1, 1, 0.66)
+
+    // The light things drawn over the glass: the face of the small clock and
+    // the round buttons of the edit mode.
+    readonly property color paper: "#f2f3f8"
+    readonly property color chip: "#e9ebf5"
+    readonly property color chipInk: "#14151d"
 
     readonly property color red: "#ff453a"
     readonly property color amber: "#ff9f0a"

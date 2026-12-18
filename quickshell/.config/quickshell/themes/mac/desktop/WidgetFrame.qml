@@ -162,8 +162,8 @@ Item {
         visible: root.editing
         symbol: "minus"
         symbolSize: 13
-        symbolColor: "#14151d"
-        fill: "#e9ebf5"
+        symbolColor: Mac.chipInk
+        fill: Mac.chip
         hoverFill: "#ffffff"
         onClicked: DesktopWidgets.remove(root.desktop.key, root.number)
     }
@@ -175,7 +175,7 @@ Item {
         height: 28
         radius: 14
         visible: root.editing && (DesktopWidgets.describe(root.kind)?.sizes.length ?? 0) > 1
-        color: sizePointer.containsMouse ? "#ffffff" : "#e9ebf5"
+        color: sizePointer.containsMouse ? "#ffffff" : Mac.chip
 
         Label {
             id: sizeName
@@ -184,7 +184,7 @@ Item {
             text: ({ S: "Small", M: "Medium", L: "Large" })[root.size]
             size: 13
             font.weight: Font.DemiBold
-            color: "#14151d"
+            color: Mac.chipInk
         }
         MouseArea {
             id: sizePointer

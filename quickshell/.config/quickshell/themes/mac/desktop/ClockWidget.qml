@@ -25,7 +25,7 @@ Widget {
                 text: Qt.formatDate(Time.now, "dddd d MMMM")
                 size: 13
                 font.weight: Font.DemiBold
-                color: Qt.rgba(1, 1, 1, 0.66)
+                color: Mac.quiet
             }
             Label {
                 anchors.bottom: parent.bottom
@@ -45,12 +45,12 @@ Widget {
         Rectangle {
             id: face
 
-            readonly property color mark: root.bare ? Mac.ink : "#14151d"
+            readonly property color mark: root.bare ? Mac.ink : Mac.chipInk
             readonly property real unit: width / 100
             property date now: new Date()
 
             radius: width / 2
-            color: root.bare ? Qt.rgba(1, 1, 1, 0.11) : "#f2f3f8"
+            color: root.bare ? Qt.rgba(1, 1, 1, 0.11) : Mac.paper
             border.width: root.bare ? 2 : 0
             border.color: Mac.ink
 

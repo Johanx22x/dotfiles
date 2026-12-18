@@ -764,10 +764,8 @@ Item {
     // statement here. SystemStats never stops entirely -- it drops to a 5s GPU
     // poll and a 2s read of two small files, because the island has to warn
     // about a hot card with this panel shut.
-    Binding {
-        target: SystemStats
-        property: "active"
-        value: root.visible
+    StatsWatch {
+        when: root.visible
     }
 
     // ---------------- The wall itself ----------------

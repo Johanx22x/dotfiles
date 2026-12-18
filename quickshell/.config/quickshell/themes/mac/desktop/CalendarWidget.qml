@@ -18,7 +18,7 @@ Widget {
         id: day
 
         Item {
-            Label { width: parent.width; text: Qt.formatDate(Time.now, "dddd"); size: 13; font.weight: Font.DemiBold; color: "#ff6961" }
+            Label { width: parent.width; text: Qt.formatDate(Time.now, "dddd"); size: 13; font.weight: Font.DemiBold; color: Mac.red }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Time.now.getDate()
@@ -26,7 +26,7 @@ Widget {
                 font.weight: Font.DemiBold
                 font.letterSpacing: -2
             }
-            Label { anchors.bottom: parent.bottom; text: Qt.formatDate(Time.now, "MMMM"); size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+            Label { anchors.bottom: parent.bottom; text: Qt.formatDate(Time.now, "MMMM"); size: 13; color: Mac.quiet }
         }
     }
 
@@ -37,7 +37,7 @@ Widget {
             Month { id: days }
 
             Label { id: name; text: Qt.formatDate(Time.now, "MMMM"); size: 16; font.weight: Font.DemiBold }
-            Label { anchors.right: parent.right; text: Time.now.getFullYear(); size: 14; color: Qt.rgba(1, 1, 1, 0.66) }
+            Label { anchors.right: parent.right; text: Time.now.getFullYear(); size: 14; color: Mac.quiet }
 
             Grid {
                 id: grid

@@ -26,7 +26,7 @@ Widget {
             size: InstallerState.outstanding > 0 ? 36 : 24
             font.weight: Font.DemiBold
         }
-        Label { text: InstallerState.checking ? "Checking" : "updates"; size: 13; color: Qt.rgba(1, 1, 1, 0.66) }
+        Label { text: InstallerState.checking ? "Checking" : "updates"; size: 13; color: Mac.quiet }
     }
     MouseArea {
         anchors.fill: parent

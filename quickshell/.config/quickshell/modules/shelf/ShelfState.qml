@@ -47,7 +47,12 @@ Singleton {
         store.files = [];
     }
 
+    // Only an absolute path. add() never stores anything else, but shelf.json
+    // is a file anyone can edit, and a row that starts with "-" would reach
+    // xdg-open as an option instead of as a file.
     function open(path: string): void {
+        if (!path.startsWith("/"))
+            return;
         Quickshell.execDetached(["xdg-open", path]);
     }
 
