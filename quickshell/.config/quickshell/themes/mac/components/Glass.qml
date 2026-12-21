@@ -70,6 +70,16 @@ Item {
         radius: Math.max(0, Math.round(root.radius) - 1)
     }
 
+    // A Region re-reads its item when the ITEM moves or resizes, and never when
+    // something above it does. A popout is centred in a window that grows and
+    // scales in as it opens, so its blur stayed where the pane had been and
+    // the rest of the pane showed the desktop through, sharp.
+    TransformWatcher {
+        a: root.live ? root.QsWindow.contentItem : null
+        b: inside
+        onTransformChanged: hole.changed()
+    }
+
     RectangularShadow {
         anchors.fill: parent
         visible: root.shadow
